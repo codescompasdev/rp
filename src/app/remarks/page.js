@@ -52,7 +52,7 @@ export default function RemarksPage() {
         { header: 'Naslov', accessor: 'title' },
         { header: 'Sadržaj', accessor: 'content' },
         { header: 'Status', accessor: 'status' },
-        { header: 'Datum', accessor: 'createdAt', render: row => new Date(row.createdAt).toLocaleDateString() }
+        { header: 'Datum', accessor: 'createdAt', render: row => new Date(row.createdAt).toLocaleDateString('de-DE') }
     ];
 
     return (

@@ -75,3 +75,9 @@ export function optionalAuth(req, res, next) {
 }
 
 export { JWT_SECRET };
+
+// Knjiženje na stanje mora imati lokaciju; inače roba završi "bez lokacije" i stanje na lokaciji pokazuje 0.
+export function requireLocation(req, res, next) {
+  if (req.activeCompanyId || req.userCompanyId) return next();
+  return res.status(400).json({ error: 'Odaberi lokaciju (gore u zaglavlju) prije knjiženja na stanje.' });
+}

@@ -59,7 +59,7 @@ export default function DocumentsPage() {
     const columns = [
         { header: 'Naziv Fajla', accessor: 'originalName' },
         { header: 'Opis', accessor: 'description' },
-        { header: 'Datum', accessor: 'createdAt', render: row => new Date(row.createdAt).toLocaleDateString() },
+        { header: 'Datum', accessor: 'createdAt', render: row => new Date(row.createdAt).toLocaleDateString('de-DE') },
         {
             header: 'Akcije',
             render: (row) => (

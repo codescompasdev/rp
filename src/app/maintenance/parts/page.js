@@ -43,7 +43,7 @@ export default function SparePartsPage() {
                                 <td>{p.machine}</td>
                                 <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: p.stockQty < p.minQty ? 'var(--danger-color)' : 'var(--text-color)' }}>{p.stockQty}</td>
                                 <td className="font-mono" style={{ textAlign: 'right' }}>{p.minQty}</td>
-                                <td className="font-mono" style={{ textAlign: 'right' }}>{p.price.toLocaleString()}</td>
+                                <td className="font-mono" style={{ textAlign: 'right' }}>{p.price.toLocaleString('de-DE')}</td>
                                 <td><span style={{ padding: '2px 6px', fontSize: '11px', fontWeight: 700, background: p.status === 'OK' ? '#dcfce7' : p.status === 'Ispod Minimuma' ? '#fef3c7' : '#fee2e2', color: p.status === 'OK' ? '#15803d' : p.status === 'Ispod Minimuma' ? '#b45309' : '#b91c1c' }}>{p.status}</span></td>
                             </tr>
                         ))}

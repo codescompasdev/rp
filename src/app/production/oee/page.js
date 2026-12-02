@@ -28,7 +28,7 @@ export default function OEEPage() {
                                 </div>
                             ))}
                             <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                                Radni sati: <span className="font-mono" style={{ fontWeight: 600 }}>{m.hours.toLocaleString()}h</span>
+                                Radni sati: <span className="font-mono" style={{ fontWeight: 600 }}>{m.hours.toLocaleString('de-DE')}h</span>
                             </div>
                         </div>
                     </div>

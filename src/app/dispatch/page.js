@@ -53,8 +53,8 @@ export default function DispatchPage() {
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                         <div style={{ fontSize: '24px', fontWeight: 'bold' }}>
-                            <span className="font-mono" style={{ color: isComplete ? 'var(--success-color)' : 'var(--warning-color)' }}>{loadedTonnage.toLocaleString()}</span>
-                            <span style={{ fontSize: '16px', color: 'var(--text-muted)' }}> / {targetTonnage.toLocaleString()} KG</span>
+                            <span className="font-mono" style={{ color: isComplete ? 'var(--success-color)' : 'var(--warning-color)' }}>{loadedTonnage.toLocaleString('de-DE')}</span>
+                            <span style={{ fontSize: '16px', color: 'var(--text-muted)' }}> / {targetTonnage.toLocaleString('de-DE')} KG</span>
                         </div>
                         <div style={{ fontSize: '14px', fontWeight: 'bold', color: isComplete ? 'var(--success-color)' : 'var(--warning-color)' }}>
                             {progressPercent.toFixed(1)}% LOADED

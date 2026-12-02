@@ -6,7 +6,7 @@
   color-scheme: light;
 
   /* Površine */
-  --bg: #f4f7fb;
+  --bg: #eef3f9;
   --surface: #ffffff;
   --surface-2: #f8fafd;
   --surface-3: #eef3fa;
@@ -19,17 +19,17 @@
   /* Tekst */
   --text: #0b1b33;
   --text-2: #4a5b73;
-  --text-3: #7c8ba1;
+  --text-3: #64748b;
   --text-inverse: #ffffff;
 
   /* Primarna (plava) */
-  --primary: #1677ff;
-  --primary-hover: #0f63d9;
-  --primary-press: #0b53b8;
-  --primary-50: #eef5ff;
-  --primary-100: #dbeaff;
-  --primary-200: #b7d4ff;
-  --primary-ink: #0b53b8;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-press: #1e3a8a;
+  --primary-50: #eef3fe;
+  --primary-100: #dbe6fe;
+  --primary-200: #bfd0fd;
+  --primary-ink: #1e40af;
 
   /* Statusi */
   --success: #12a37a;
@@ -41,8 +41,8 @@
   --danger: #e5484d;
   --danger-ink: #b42328;
   --danger-50: #fdeeee;
-  --info: #1677ff;
-  --info-50: #eef5ff;
+  --info: #1d4ed8;
+  --info-50: #eef3fe;
   --neutral-50: #f1f4f8;
   --neutral-ink: #4a5b73;
 
@@ -63,7 +63,7 @@
   --shadow-sm: 0 1px 2px rgba(16, 32, 64, 0.04), 0 2px 6px rgba(16, 32, 64, 0.05);
   --shadow-md: 0 4px 12px rgba(16, 32, 64, 0.08), 0 1px 3px rgba(16, 32, 64, 0.06);
   --shadow-lg: 0 18px 48px rgba(16, 32, 64, 0.16), 0 4px 12px rgba(16, 32, 64, 0.08);
-  --ring: 0 0 0 3px rgba(22, 119, 255, 0.18);
+  --ring: 0 0 0 3px rgba(29, 78, 216, 0.2);
 
   /* Tipografija */
   --font-family: var(--font-sora), system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -313,13 +313,13 @@ tbody tr:last-child td {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #1677ff 0%, #4f9bff 100%);
+  background: var(--primary);
   color: #fff;
   display: grid;
   place-items: center;
   font-weight: 700;
   font-size: 15px;
-  box-shadow: 0 4px 10px rgba(22, 119, 255, 0.3);
+  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.3);
   flex-shrink: 0;
 }
 
@@ -800,7 +800,7 @@ tbody tr:last-child td {
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(22, 119, 255, 0.25);
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.25);
 }
 
 .ui-btn.primary:hover:not(:disabled) {
@@ -1241,7 +1241,7 @@ select.ui-input {
 
 .ui-progress-pending {
   z-index: 1;
-  background: repeating-linear-gradient(135deg, rgba(22, 119, 255, 0.45) 0 6px, rgba(22, 119, 255, 0.25) 6px 12px);
+  background: repeating-linear-gradient(135deg, rgba(29, 78, 216, 0.45) 0 6px, rgba(29, 78, 216, 0.25) 6px 12px);
 }
 
 .ui-progress[data-tone='success'] .ui-progress-fill { background: var(--success); }

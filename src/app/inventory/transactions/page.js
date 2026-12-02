@@ -16,7 +16,12 @@ import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge } from '@/components/UI/Badge';
 import { fmtDateTime, fmtKg, fmtMoney, fmtNum, fmtWeight } from '@/lib/format';
-import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial, resolveBackendVariant } from '@/lib/materialsAdapter';
+import { displayCode, formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+
+function matLabel(material) {
+    const code = displayCode(material.code);
+    return code ? `${material.name} (${code})` : material.name;
+}
 
 export default function TransactionsPage() {
     const [transactions, setTransactions] = useState([]);
@@ -24,12 +29,10 @@ export default function TransactionsPage() {
     const [formVisible, setFormVisible] = useState(false);
     const [formData, setFormData] = useState({
         materialId: '',
-        materialVariantId: '',
         quantity: '',
         type: 'purchase',
         materialLabel: '',
         outputMaterialId: '',
-        outputMaterialVariantId: '',
         outputQuantity: '',
         outputMaterialLabel: '',
         note: '',
@@ -37,7 +40,7 @@ export default function TransactionsPage() {
     const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
     const [pickerTarget, setPickerTarget] = useState('input');
     const [sortingOutputs, setSortingOutputs] = useState([
-        { materialId: '', materialVariantId: '', materialLabel: '', quantity: '' },
+        { materialId: '', materialLabel: '', quantity: '' },
     ]);
     const [submitError, setSubmitError] = useState('');
     const [groupFilter, setGroupFilter] = useState('ALL');
@@ -75,9 +78,7 @@ export default function TransactionsPage() {
                 }
                 await api.post('/inventory/conversions', {
                     inputMaterialId: formData.materialId,
-                    inputMaterialVariantId: formData.materialVariantId || null,
                     outputMaterialId: formData.outputMaterialId,
-                    outputMaterialVariantId: formData.outputMaterialVariantId || null,
                     inputQtyKg: Number(formData.quantity || 0),
                     outputQtyKg: Number(formData.outputQuantity || 0),
                     note: formData.note || null,
@@ -87,7 +88,6 @@ export default function TransactionsPage() {
                 const outputs = sortingOutputs
                     .map((item) => ({
                         materialId: item.materialId,
-                        materialVariantId: item.materialVariantId || null,
                         qtyKg: Number(item.quantity || 0),
                     }))
                     .filter((item) => item.materialId && item.qtyKg > 0);
@@ -108,7 +108,6 @@ export default function TransactionsPage() {
 
                 await api.post('/inventory/sorting', {
                     inputMaterialId: formData.materialId,
-                    inputMaterialVariantId: formData.materialVariantId || null,
                     inputQtyKg: inputQty,
                     outputs,
                     note: formData.note || null,
@@ -116,7 +115,6 @@ export default function TransactionsPage() {
             } else {
                 await api.post(endpoint, {
                     materialId: formData.materialId,
-                    materialVariantId: formData.materialVariantId || null,
                     quantity: Number(formData.quantity || 0),
                     type: formData.type,
                     note: formData.note || null,
@@ -127,17 +125,15 @@ export default function TransactionsPage() {
             setSubmitError('');
             setFormData({
                 materialId: '',
-                materialVariantId: '',
                 quantity: '',
                 type: 'purchase',
                 materialLabel: '',
                 outputMaterialId: '',
-                outputMaterialVariantId: '',
                 outputQuantity: '',
                 outputMaterialLabel: '',
                 note: '',
             });
-            setSortingOutputs([{ materialId: '', materialVariantId: '', materialLabel: '', quantity: '' }]);
+            setSortingOutputs([{ materialId: '', materialLabel: '', quantity: '' }]);
             setFormVisible(false);
         } catch (err) {
             console.error(err);
@@ -176,7 +172,7 @@ export default function TransactionsPage() {
     const visibleTx = transactions.filter((row) => {
         if (groupFilter !== 'ALL' && typeGroup(row) !== groupFilter) return false;
         if (!q) return true;
-        return [row.code, row.material?.code, row.material?.name, row.materialVariant?.grade, row.note, row.operationId].join(' ').toLowerCase().includes(q);
+        return [row.code, row.material?.code, row.material?.name, row.note, row.operationId].join(' ').toLowerCase().includes(q);
     });
     const sumKg = (group) => transactions.filter((row) => typeGroup(row) === group).reduce((sum, row) => sum + Number(row.quantityKg || 0), 0);
     const purchaseValue = transactions.filter((row) => row.type === 'purchase').reduce((sum, row) => sum + Number(row.total || 0), 0);
@@ -231,7 +227,6 @@ export default function TransactionsPage() {
                                     <th>Datum</th>
                                     <th>Tip</th>
                                     <th>Materijal</th>
-                                    <th>Podmaterijal</th>
                                     <th className="num">Količina</th>
                                     <th className="num">Cijena / kg</th>
                                     <th className="num">Ukupno</th>
@@ -244,8 +239,7 @@ export default function TransactionsPage() {
                                         <td className="font-code" style={{ fontSize: 12 }}>{row.code}</td>
                                         <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.createdAt)}</td>
                                         <td><Badge tone={typeTone[typeGroup(row)]}>{typeLabel(row)}</Badge></td>
-                                        <td style={{ fontWeight: 500 }}>{row.material ? `${row.material.code} · ${row.material.name}` : row.materialId}</td>
-                                        <td className="muted">{row.materialVariant?.grade || '—'}</td>
+                                        <td style={{ fontWeight: 500 }}>{row.material ? matLabel(row.material) : row.materialId}</td>
                                         <td className="num" style={{ fontWeight: 600 }}>{fmtKg(row.quantityKg, 2)}</td>
                                         <td className="num">{fmtNum(row.unitPrice, 2)}</td>
                                         <td className="num">{fmtMoney(row.total)}</td>
@@ -263,8 +257,7 @@ export default function TransactionsPage() {
                     <div className="stack" style={{ gap: 10, fontSize: 13 }}>
                         {[
                             ['Datum', fmtDateTime(detailTx.createdAt)],
-                            ['Materijal', detailTx.material ? `${detailTx.material.code} · ${detailTx.material.name}` : detailTx.materialId],
-                            ['Podmaterijal', detailTx.materialVariant?.grade || '—'],
+                            ['Materijal', detailTx.material ? matLabel(detailTx.material) : detailTx.materialId],
                             ['Količina', fmtKg(detailTx.quantityKg, 2)],
                             ['Cijena / kg', `${fmtNum(detailTx.unitPrice, 4)} KM`],
                             ['Ukupno', fmtMoney(detailTx.total)],
@@ -319,7 +312,7 @@ export default function TransactionsPage() {
                                     variant="soft"
                                     size="sm"
                                     icon={Plus}
-                                    onClick={() => setSortingOutputs((current) => [...current, { materialId: '', materialVariantId: '', materialLabel: '', quantity: '' }])}
+                                    onClick={() => setSortingOutputs((current) => [...current, { materialId: '', materialLabel: '', quantity: '' }])}
                                 >
                                     Dodaj izlaz
                                 </Button>
@@ -370,14 +363,12 @@ export default function TransactionsPage() {
                 onClose={() => setMaterialPickerOpen(false)}
                 onSelect={({ material }) => {
                     const backendMaterial = resolveBackendMaterial(materials, material);
-                    const backendVariant = resolveBackendVariant(backendMaterial, material);
                     const immediateMaterialId = backendMaterial?.id || material.backendMaterialId || material.materialId || '';
                     if (String(pickerTarget).startsWith('sorting-')) {
                         const index = Number(String(pickerTarget).split('-')[1]);
                         if (Number.isFinite(index)) {
                             updateSortingOutput(index, {
                                 materialId: immediateMaterialId,
-                                materialVariantId: backendVariant?.id || material.variantId || '',
                                 materialLabel: formatPickedMaterial(material),
                             });
                         }
@@ -387,14 +378,12 @@ export default function TransactionsPage() {
                                 return {
                                     ...prev,
                                     outputMaterialId: immediateMaterialId,
-                                    outputMaterialVariantId: backendVariant?.id || material.variantId || '',
                                     outputMaterialLabel: formatPickedMaterial(material),
                                 };
                             }
                             return {
                                 ...prev,
                                 materialId: immediateMaterialId,
-                                materialVariantId: backendVariant?.id || material.variantId || '',
                                 materialLabel: formatPickedMaterial(material),
                             };
                         });

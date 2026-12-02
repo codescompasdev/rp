@@ -141,7 +141,11 @@ router.post('/contracts', async (req, res) => {
     return res.status(400).json({ error: 'Svaki materijal mora imati količinu.' });
   }
 
-  const code = `NAR-2026-${String(await prisma.contract.count() + 1).padStart(3, '0')}`;
+  // count()+1 je davao već zauzet kod nakon brisanja narudžbe → kreiranje padne
+  const prefix = `NAR-${new Date().getFullYear()}-`;
+  const existingCodes = await prisma.contract.findMany({ where: { code: { startsWith: prefix } }, select: { code: true } });
+  const lastNo = existingCodes.reduce((max, row) => Math.max(max, Number(row.code.slice(prefix.length)) || 0), 0);
+  const code = `${prefix}${String(lastNo + 1).padStart(3, '0')}`;
   const data = await prisma.contract.create({
     data: {
       code,
@@ -195,6 +199,20 @@ router.put('/contracts/:id', async (req, res) => {
     });
   });
   res.json({ data });
+});
+
+// Vaganja, najave i lotovi ostaju — samo se odvezuju od narudžbe; stavke i ručne transakcije idu kaskadno.
+router.delete('/contracts/:id', async (req, res) => {
+  const where = { contractId: req.params.id };
+  const existing = await prisma.contract.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!existing) return res.status(404).json({ error: 'Narudžba nije pronađena.' });
+  await prisma.$transaction([
+    prisma.weighTicket.updateMany({ where, data: { contractId: null } }),
+    prisma.announcement.updateMany({ where, data: { contractId: null } }),
+    prisma.lot.updateMany({ where, data: { contractId: null } }),
+    prisma.contract.delete({ where: { id: req.params.id } }),
+  ]);
+  res.json({ message: 'Deleted' });
 });
 
 // ---------- Ručne transakcije na narudžbi ----------

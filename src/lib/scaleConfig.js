@@ -116,7 +116,7 @@ export function formatWeight(value, config = defaultScaleConfig) {
     const numeric = Number(value || 0);
     const decimals = Number(config?.decimals ?? 2);
     const unit = config?.unit || 'KG';
-    return `${numeric.toLocaleString(undefined, {
+    return `${numeric.toLocaleString('de-DE', {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
     })} ${unit}`;

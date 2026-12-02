@@ -1,4 +1,4 @@
-const CACHE_NAME = 'milkus-pwa-v1';
+const CACHE_NAME = 'milkus-pwa-v2'; // nova verzija briše stari keš sa zastarjelim podacima
 const APP_SHELL = ['/', '/manifest.webmanifest', '/pwa-icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -22,7 +22,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-    if (event.request.method !== 'GET') {
+    const url = new URL(event.request.url);
+    // podaci sa servera (stanje, vaganja) se nikad ne keširaju: stari odgovor bi pokazao pogrešne cifre
+    if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
         return;
     }
 

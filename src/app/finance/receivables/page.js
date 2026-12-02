@@ -19,8 +19,8 @@ export default function ReceivablesPage() {
                                     <td className="font-mono" style={{ fontWeight: 600 }}>{c.id}</td>
                                     <td style={{ fontWeight: 500 }}>{c.name}</td>
                                     <td>{c.country}</td>
-                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.creditLimit.toLocaleString()}</td>
-                                    <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{c.balance.toLocaleString()}</td>
+                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.creditLimit.toLocaleString('de-DE')}</td>
+                                    <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700 }}>{c.balance.toLocaleString('de-DE')}</td>
                                     <td style={{ textAlign: 'right' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end' }}>
                                             <div style={{ width: '60px', height: '6px', background: '#e2e8f0' }}><div style={{ height: '100%', width: `${Math.min(usage, 100)}%`, background: usage > 90 ? '#ef4444' : usage > 70 ? '#f59e0b' : '#10b981' }}></div></div>

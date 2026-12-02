@@ -69,96 +69,125 @@ function resolveRangePreset(preset) {
     return { from: end, to: end };
 }
 
-function resolveMaterialLabel(row) {
-    const code = String(row?.materialCode || '').trim();
-    const name = String(row?.materialName || '').trim();
-    if (code && name && name !== '-') return `${code} - ${name}`;
-    if (code) return code;
-    if (name && name !== '-') return name;
-    return 'НЕПОЗНАТ МАТЕРИЈАЛ';
+const escHtml = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtPrintKg = (v) => Number(v || 0).toLocaleString('sr-RS', { maximumFractionDigits: 2 });
+const sumBy = (rows, key) => rows.reduce((acc, row) => acc + Number(row?.[key] || 0), 0);
+
+const fmtPeriod = (from, to) => (from === to ? fmtDate(from) : `${fmtDate(from)} – ${fmtDate(to)}`);
+
+/** Zajednički okvir za štampu: A4 vodoravno, automatski otvara dijalog za štampu. */
+function printShell(title, body) {
+    return `<!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>${escHtml(title)}</title>
+          <style>
+            @page { size: A4 landscape; margin: 8mm; }
+            * { box-sizing: border-box; }
+            body { font-family: Arial, sans-serif; margin: 0; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            h1 { font-size: 14px; margin: 0 0 2px; }
+            .meta { font-size: 10px; color: #444; margin-bottom: 6px; }
+            /* 3 tabele u redu na vodoravnom A4; ako preglednik štampa uspravno, prelaze u novi red umjesto da se sijeku */
+            .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px; }
+            .loc { break-inside: avoid; }
+            .loc table { table-layout: fixed; }
+            .loc th:first-child { width: 34%; }
+            .loc th, .loc td { font-size: 9px; padding: 2px 3px; }
+            .page + .page { break-before: page; }
+            h2 { font-size: 13px; margin: 0; padding: 4px 6px; background: #fde047; border: 1px solid #111; border-bottom: 0; }
+            h3 { font-size: 13px; margin: 12px 0 4px; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #111; font-size: 10px; padding: 3px 4px; text-align: right; white-space: nowrap; }
+            th { background: #facc15; }
+            .l { text-align: left; white-space: normal; }
+            .b { font-weight: 700; }
+            .z { color: #9ca3af; }
+            .sum td { font-weight: 700; background: #fef3c7; }
+            .summary { break-inside: avoid; }
+            .summary th, .summary td { font-size: 10px; padding: 2px 4px; }
+            .daily { table-layout: fixed; }
+            .daily th, .daily td { font-size: 9px; padding: 2px 3px; }
+            .daily thead tr:first-child th:first-child { width: 62px; }
+            .daily thead tr:first-child th:last-child { width: 120px; }
+            .daily thead th { white-space: normal; text-align: center; }
+            .daily .name { display: block; font-weight: 400; font-size: 8px; }
+            .daily .tot { background: #fef9c3; font-weight: 700; }
+          </style>
+        </head>
+        <body>
+          ${body}
+          <script>window.onload = () => window.print();</script>
+        </body>
+        </html>`;
 }
 
-function resolveSectionName(companyName) {
-    const value = String(companyName || '').toUpperCase();
-    if (value.includes('БИЈЕЉИН') || value.includes('BIJELJ')) return 'П.Ј. БИЈЕЉИНА';
-    if (value.includes('БАЊА ЛУКА') || value.includes('BANJA')) return 'П.Ј. БАЊА ЛУКА';
-    return 'ЦЕНТРАЛНО СКЛАДИШТЕ МИЛКУС Д.О.О. ПАЛЕ';
+/** Štampa željeza: tabela po lokaciji (sve stavke, i nule) + zbirna tabela stanja. */
+function buildIronPrintHtml({ materials, locations }, { from, to }) {
+    const label = (m) => escHtml(`${m.code} - ${m.name}`);
+    const locationTables = locations.map((loc) => {
+        const items = materials.map((m) => loc.items[m.id]);
+        return `
+          <section class="loc">
+            <h2>${escHtml(loc.name)}</h2>
+            <table>
+              <thead><tr><th class="l">Materijal</th><th>Ulaz</th><th>Izlaz</th><th>Stanje</th></tr></thead>
+              <tbody>
+                ${materials.map((m, i) => `<tr><td class="l">${label(m)}</td><td>${fmtPrintKg(items[i].inKg)}</td><td>${fmtPrintKg(items[i].outKg)}</td><td class="b">${fmtPrintKg(items[i].stockKg)}</td></tr>`).join('')}
+                <tr class="sum"><td class="l">UKUPNO</td><td>${fmtPrintKg(sumBy(items, 'inKg'))}</td><td>${fmtPrintKg(sumBy(items, 'outKg'))}</td><td>${fmtPrintKg(sumBy(items, 'stockKg'))}</td></tr>
+              </tbody>
+            </table>
+          </section>`;
+    }).join('');
+    const stockOf = (m) => locations.map((loc) => loc.items[m.id]);
+    const summaryTable = `
+        <table class="summary">
+          <thead><tr><th class="l">Materijal</th>${locations.map((loc) => `<th>${escHtml(loc.name)}</th>`).join('')}<th>UKUPNO</th></tr></thead>
+          <tbody>
+            ${materials.map((m) => `<tr><td class="l">${label(m)}</td>${stockOf(m).map((it) => `<td>${fmtPrintKg(it.stockKg)}</td>`).join('')}<td class="b">${fmtPrintKg(sumBy(stockOf(m), 'stockKg'))}</td></tr>`).join('')}
+            <tr class="sum"><td class="l">UKUPNO</td>${locations.map((loc) => `<td>${fmtPrintKg(sumBy(Object.values(loc.items), 'stockKg'))}</td>`).join('')}<td>${fmtPrintKg(sumBy(locations.flatMap((loc) => Object.values(loc.items)), 'stockKg'))}</td></tr>
+          </tbody>
+        </table>`;
+    return printShell(`Zeljezo po lokacijama ${from} - ${to}`, `
+          <h1>PREGLED ŽELJEZA PO LOKACIJAMA</h1>
+          <div class="meta">Ulaz / izlaz za period: ${escHtml(fmtPeriod(from, to))} · Stanje: trenutno, na dan štampe ${escHtml(fmtDate(new Date()))} · sve količine u kg</div>
+          <div class="grid">${locationTables}</div>
+          <h3>Ukupno stanje željeza po lokacijama</h3>
+          ${summaryTable}`);
 }
 
-function buildPrintSections(history) {
-    const sectionOrder = [
-        'П.Ј. БИЈЕЉИНА',
-        'П.Ј. БАЊА ЛУКА',
-        'ЦЕНТРАЛНО СКЛАДИШТЕ МИЛКУС Д.О.О. ПАЛЕ',
-    ];
-    const grouped = new Map();
-    history.forEach((row) => {
-        const sectionName = resolveSectionName(row.companyName);
-        if (!grouped.has(sectionName)) grouped.set(sectionName, new Map());
-        const byDate = grouped.get(sectionName);
-        const dateKey = String(row.createdAt || '').slice(0, 10);
-        if (!byDate.has(dateKey)) {
-            byDate.set(dateKey, {
-                date: dateKey,
-                materials: {},
-            });
-        }
-        const target = byDate.get(dateKey);
-        const qty = Number(row.quantityKg || 0);
-        const materialLabel = resolveMaterialLabel(row);
-        const isIn = row.type === 'IN';
-        if (!target.materials[materialLabel]) {
-            target.materials[materialLabel] = { in: 0, out: 0 };
-        }
-        if (isIn) target.materials[materialLabel].in += qty;
-        else target.materials[materialLabel].out += qty;
-    });
-
-    return sectionOrder.map((sectionName) => {
-        const byDate = grouped.get(sectionName) || new Map();
-        const rows = [...byDate.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-        const materialMovement = new Map();
-        rows.forEach((row) => {
-            Object.entries(row.materials || {}).forEach(([label, values]) => {
-                const current = materialMovement.get(label) || 0;
-                materialMovement.set(label, current + Number(values.in || 0) + Number(values.out || 0));
-            });
-        });
-        const materialColumns = [...materialMovement.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .map(([label]) => label);
-        const runningByMaterial = new Map(materialColumns.map((label) => [label, 0]));
-        const computedRows = rows.map((row) => {
-            const perMaterial = {};
-            materialColumns.forEach((label) => {
-                const values = row.materials?.[label] || { in: 0, out: 0 };
-                const nextBalance = Number(runningByMaterial.get(label) || 0) + values.in - values.out;
-                runningByMaterial.set(label, nextBalance);
-                perMaterial[label] = {
-                    in: values.in,
-                    out: values.out,
-                    total: nextBalance,
-                };
-            });
-            return {
-                date: row.date,
-                perMaterial,
-            };
-        });
-        const summaryByMaterial = {};
-        materialColumns.forEach((label) => {
-            summaryByMaterial[label] = { in: 0, out: 0, total: 0 };
-        });
-        computedRows.forEach((row) => {
-            materialColumns.forEach((label) => {
-                const item = row.perMaterial[label];
-                summaryByMaterial[label].in += Number(item.in || 0);
-                summaryByMaterial[label].out += Number(item.out || 0);
-                summaryByMaterial[label].total = Number(item.total || 0);
-            });
-        });
-        return { sectionName, materialColumns, rows: computedRows, summaryByMaterial };
-    });
+/** Štampa po danima: za svaku lokaciju svoja stranica, red = dan (i dani bez prometa), kolone = ulaz/izlaz po željezu. */
+function buildIronDailyPrintHtml({ materials, locations, days }, { from, to }) {
+    // cijeli kg da brojevi stanu u uske kolone
+    const kg = (v) => Number(v || 0).toLocaleString('sr-RS', { maximumFractionDigits: 0 });
+    const cell = (v, cls = '') => {
+        const z = Number(v || 0) === 0 ? 'z' : '';
+        return `<td class="${[cls, z].filter(Boolean).join(' ')}">${kg(v)}</td>`;
+    };
+    const pages = locations.map((loc) => {
+        const rows = days.map((day) => {
+            const byMat = loc.daily?.[day] || {};
+            const vals = materials.map((m) => byMat[m.id] || { inKg: 0, outKg: 0 });
+            return `<tr><td class="l">${escHtml(fmtDate(day))}</td>${vals.map((v) => cell(v.inKg) + cell(v.outKg)).join('')}${cell(sumBy(vals, 'inKg'), 'tot')}${cell(sumBy(vals, 'outKg'), 'tot')}</tr>`;
+        }).join('');
+        const items = materials.map((m) => loc.items[m.id]);
+        return `
+          <section class="page">
+            <h1>ŽELJEZO PO DANIMA — ${escHtml(loc.name)}</h1>
+            <div class="meta">Period: ${escHtml(fmtPeriod(from, to))} · ulaz i izlaz po danu · količine u kg, zaokruženo</div>
+            <table class="daily">
+              <thead>
+                <tr><th rowspan="2" class="l">Datum</th>${materials.map((m) => `<th colspan="2">${escHtml(m.code)}<span class="name">${escHtml(m.name)}</span></th>`).join('')}<th colspan="2">UKUPNO</th></tr>
+                <tr>${materials.map(() => '<th>Ulaz</th><th>Izlaz</th>').join('')}<th>Ulaz</th><th>Izlaz</th></tr>
+              </thead>
+              <tbody>
+                ${rows}
+                <tr class="sum"><td class="l">UKUPNO</td>${items.map((it) => `<td>${kg(it.inKg)}</td><td>${kg(it.outKg)}</td>`).join('')}<td>${kg(sumBy(items, 'inKg'))}</td><td>${kg(sumBy(items, 'outKg'))}</td></tr>
+              </tbody>
+            </table>
+          </section>`;
+    }).join('');
+    return printShell(`Zeljezo po danima ${from} - ${to}`, pages);
 }
 
 export default function ReportsPage() {
@@ -179,6 +208,8 @@ export default function ReportsPage() {
     const [loadError, setLoadError] = useState('');
     const [activePreset, setActivePreset] = useState('today');
     const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE);
+    const [companies, setCompanies] = useState([]);
+    const [printLocationId, setPrintLocationId] = useState('');
 
     const loadData = (nextFilters = filters) => {
         if (!isAllowedRole()) {
@@ -221,6 +252,7 @@ export default function ReportsPage() {
     useEffect(() => {
         setAllowed(isAllowedRole());
         loadData();
+        api.get('/system/companies').then((res) => setCompanies(res?.data?.data || [])).catch(() => setCompanies([]));
     }, []);
 
     const chartData = useMemo(() => (flow.daily || []).map((row) => ({
@@ -275,101 +307,27 @@ export default function ReportsPage() {
         XLSX.writeFile(wb, `izvjestaj_${filters.from}_${filters.to}.xlsx`);
     };
 
-    const printReport = () => {
+    // build(data) → HTML; prozor se otvara odmah (prije await) da ga preglednik ne blokira
+    const printIron = async (build) => {
         if (typeof window === 'undefined') return;
-        const sections = buildPrintSections(flow.history);
-        const fmt = (value) => Number(value || 0).toLocaleString('sr-RS');
-        const sectionHtml = sections.map((section) => `
-            <div class="section-title">${section.sectionName}</div>
-            <table>
-              <thead>
-                <tr>
-                    <th rowspan="2" class="date-col">ДАТУМ</th>
-                    ${section.materialColumns.map((label) => `<th colspan="3" class="material-group">${label}</th>`).join('')}
-                </tr>
-                <tr>
-                    ${section.materialColumns.map(() => `
-                        <th>УЛАЗ</th>
-                        <th>ИЗЛАЗ</th>
-                        <th>УКУПНО</th>
-                    `).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${section.rows.map((row) => `
-                  <tr>
-                    <td>${row.date || ''}</td>
-                    ${section.materialColumns.map((label) => `
-                        <td>${fmt(row.perMaterial[label]?.in || 0)}</td>
-                        <td>${fmt(row.perMaterial[label]?.out || 0)}</td>
-                        <td>${fmt(row.perMaterial[label]?.total || 0)}</td>
-                    `).join('')}
-                  </tr>
-                `).join('')}
-                <tr class="summary-row">
-                    <td>УКУПНО</td>
-                    ${section.materialColumns.map((label) => `
-                        <td>${fmt(section.summaryByMaterial[label]?.in || 0)}</td>
-                        <td>${fmt(section.summaryByMaterial[label]?.out || 0)}</td>
-                        <td>${fmt(section.summaryByMaterial[label]?.total || 0)}</td>
-                    `).join('')}
-                </tr>
-              </tbody>
-            </table>
-        `).join('');
-
-        const html = `
-        <html>
-        <head>
-          <title>Izvjestaj ${filters.from} - ${filters.to}</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 12px; }
-            h1 { text-align: center; font-size: 14px; margin-bottom: 12px; }
-            .section-title { background: #fde047; font-weight: 700; padding: 6px; border: 1px solid #111; margin-top: 10px; }
-            table { width: 100%; border-collapse: collapse; margin-bottom: 10px; table-layout: auto; }
-            th, td { border: 1px solid #111; font-size: 10px; padding: 3px; text-align: right; }
-            th:first-child, td:first-child { text-align: center; }
-            thead th { background: #facc15; }
-            .material-group { min-width: 180px; }
-            .date-col { min-width: 85px; }
-            .summary-row td { font-weight: 700; background: #fef3c7; }
-            .footer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-            .footer-box h3 { margin: 0 0 6px 0; font-size: 12px; }
-          </style>
-        </head>
-        <body>
-          <h1>ПРЕГЛЕД УКУПНИХ КОЛИЧИНА РОБЕ НА СТОВАРИШТИМА (${filters.from} - ${filters.to})</h1>
-          ${sectionHtml}
-          <div class="footer-grid">
-            <div class="footer-box">
-              <h3>Proizvodi sa najvise stanja</h3>
-              <table>
-                <thead><tr><th style="text-align:left">Materijal</th><th>KG</th></tr></thead>
-                <tbody>
-                  ${flow.topStock.map((row) => `<tr><td style="text-align:left">${row.material}</td><td>${fmt(row.kg)}</td></tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-            <div class="footer-box">
-              <h3>Najaktuelniji proizvodi</h3>
-              <table>
-                <thead><tr><th style="text-align:left">Materijal</th><th>Kretanje KG</th></tr></thead>
-                <tbody>
-                  ${flow.mostActiveProducts.map((row) => `<tr><td style="text-align:left">${row.material}</td><td>${fmt(row.movementKg)}</td></tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <script>window.print();</script>
-        </body>
-        </html>`;
-
         const printWindow = window.open('', '_blank', 'width=1400,height=900');
         if (!printWindow) return;
-        printWindow.document.open();
-        printWindow.document.write(html);
-        printWindow.document.close();
+        try {
+            const res = await api.get('/reports/iron-by-location', { params: { from: filters.from, to: filters.to } });
+            const data = res?.data?.data || {};
+            printWindow.document.open();
+            printWindow.document.write(build({ materials: [], locations: [], days: [], ...data }, filters));
+            printWindow.document.close();
+        } catch (error) {
+            printWindow.close();
+            setLoadError(error?.response?.data?.error || 'Štampa izvještaja nije uspjela.');
+        }
     };
+    const printReport = () => printIron(buildIronPrintHtml);
+    const printDaily = () => printIron((data, f) => buildIronDailyPrintHtml({
+        ...data,
+        locations: printLocationId ? data.locations.filter((loc) => loc.id === printLocationId) : data.locations,
+    }, f));
 
     const applyPreset = (preset) => {
         setActivePreset(preset);
@@ -404,6 +362,11 @@ export default function ReportsPage() {
                     <>
                         <Button variant="secondary" icon={FileSpreadsheet} onClick={exportExcel} disabled={loading}>Excel tabela</Button>
                         <Button icon={Printer} onClick={printReport} disabled={loading}>Štampaj izvještaj</Button>
+                        <select className="ui-input" style={{ width: 'auto' }} aria-label="Lokacija za štampu po danima" value={printLocationId} onChange={(e) => setPrintLocationId(e.target.value)}>
+                            <option value="">Sve lokacije</option>
+                            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <Button variant="secondary" icon={Printer} onClick={printDaily} disabled={loading}>Štampaj po danima</Button>
                     </>
                 )}
             />

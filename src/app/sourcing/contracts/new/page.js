@@ -23,7 +23,7 @@ const EMPTY_FORM = {
     tolerance: 5,
     formula: 'LME',
     formulaValue: '',
-    paymentTerms: 'DAP',
+    paymentTerms: '',
     startDate: '',
     endDate: '',
 };

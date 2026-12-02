@@ -11,51 +11,47 @@ router.get('/inventory', async (req, res) => {
   const where = companyId ? { companyId } : {};
   const [stocks, materials] = await Promise.all([
     prisma.inventoryStock.findMany({
-      where,
-      include: { material: true, materialVariant: true },
+      where: { ...where, material: { archived: false } },
+      include: { material: true },
       orderBy: [{ zone: 'asc' }],
     }),
     prisma.material.findMany({
-      include: { variants: true },
+      where: { archived: false },
       orderBy: { code: 'asc' },
     }),
   ]);
 
-  const existingKeys = new Set(stocks.map((row) => `${row.materialId}:${row.materialVariantId || 'base'}:${row.zone}`));
-  const zeroRows = materials
-    .flatMap((material) => {
-      const variants = Array.isArray(material.variants) && material.variants.length
-        ? material.variants
-        : [{ id: null, grade: 'Osnovni kvalitet' }];
-      return variants
-        .filter((variant) => !existingKeys.has(`${material.id}:${variant.id || 'base'}:DEFAULT`))
-        .map((variant) => ({
-          id: `virtual-${companyId || 'global'}-${material.id}-${variant.id || 'base'}`,
-          materialId: material.id,
-          materialVariantId: variant.id || null,
-          materialVariant: variant.id ? variant : null,
-          zone: 'DEFAULT',
-          stockKg: 0,
-          avgBuyPrice: Number(variant.buyPrice || material.buyPrice || 0),
-          mktPrice: Number(material.basePrice || 0),
-          margin: 0,
-          companyId: companyId || null,
-          material,
-        }));
-    });
-
-  const data = [...stocks, ...zeroRows].sort((a, b) => {
-    const codeA = String(a?.material?.code || '');
-    const codeB = String(b?.material?.code || '');
-    if (codeA === codeB) {
-      const variantA = String(a?.materialVariant?.grade || '');
-      const variantB = String(b?.materialVariant?.grade || '');
-      if (variantA !== variantB) {
-        return variantA.localeCompare(variantB);
-      }
-      return String(a.zone || '').localeCompare(String(b.zone || ''));
+  // stari redovi po podmaterijalima se sabiraju u jedan red po materijalu + zoni
+  const merged = new Map();
+  for (const row of stocks) {
+    const key = `${row.materialId}:${row.zone}`;
+    const prev = merged.get(key);
+    if (!prev) {
+      merged.set(key, { ...row, materialVariantId: null, stockKg: Number(row.stockKg || 0) });
+    } else {
+      prev.stockKg += Number(row.stockKg || 0);
     }
-    return codeA.localeCompare(codeB);
+  }
+  const zeroRows = materials
+    .filter((material) => !merged.has(`${material.id}:DEFAULT`))
+    .map((material) => ({
+      id: `virtual-${companyId || 'global'}-${material.id}`,
+      materialId: material.id,
+      materialVariantId: null,
+      zone: 'DEFAULT',
+      stockKg: 0,
+      avgBuyPrice: Number(material.buyPrice || 0),
+      mktPrice: Number(material.basePrice || 0),
+      margin: 0,
+      companyId: companyId || null,
+      material,
+    }));
+
+  const data = [...merged.values(), ...zeroRows].sort((a, b) => {
+    const nameA = String(a?.material?.name || '');
+    const nameB = String(b?.material?.name || '');
+    if (nameA === nameB) return String(a.zone || '').localeCompare(String(b.zone || ''));
+    return nameA.localeCompare(nameB, 'bs');
   });
   res.json({ data });
 });

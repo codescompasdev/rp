@@ -15,7 +15,7 @@ import { Badge } from '@/components/UI/Badge';
 import { fmtDateTime, fmtKg, fmtMoney, fmtNum, localYmd } from '@/lib/format';
 import { printGoodsSlip } from '@/lib/slipPrint';
 import { loadSellableStockByMaterial } from '@/lib/stock';
-import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import { formatPickedMaterial, normalizeApiList, pickedMaterialName, resolveBackendMaterial } from '@/lib/materialsAdapter';
 
 const parseLocaleNumber = (value) => {
     const n = Number(String(value ?? '').trim().replace(',', '.'));
@@ -106,7 +106,7 @@ export default function RetailSalePage() {
             id: `${Date.now()}-${prev.length}`,
             materialId: backendSelected.id,
             materialCode: backendSelected.code,
-            materialName: backendSelected.name,
+            materialName: pickedMaterialName(selectedMaterial, backendSelected),
             label: formatPickedMaterial(selectedMaterial),
             weightKg: qty,
             pricePerKg: String(pricePerKg).trim(),

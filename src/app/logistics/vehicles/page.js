@@ -42,7 +42,7 @@ export default function VehiclesPage() {
                                     <td className="font-mono" style={{ fontWeight: 600 }}>{v.plate}</td>
                                     <td>{v.type}</td>
                                     <td>{v.brand}</td>
-                                    <td className="font-mono" style={{ textAlign: 'right' }}>{v.km.toLocaleString()}</td>
+                                    <td className="font-mono" style={{ textAlign: 'right' }}>{v.km.toLocaleString('de-DE')}</td>
                                     <td className="font-mono" style={{ textAlign: 'right' }}>{v.fuelAvg}</td>
                                     <td className="font-mono" style={{ color: daysLeft < 30 ? 'var(--danger-color)' : 'var(--text-color)', fontWeight: daysLeft < 30 ? 700 : 400 }}>{v.regExpiry}{daysLeft < 30 ? ` (${daysLeft}d!)` : ''}</td>
                                     <td><span style={{ padding: '2px 6px', background: v.status === 'Aktivan' ? '#dcfce7' : '#fef3c7', color: v.status === 'Aktivan' ? '#15803d' : '#b45309', fontSize: '11px', fontWeight: 700 }}>{v.status}</span></td>

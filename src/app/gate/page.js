@@ -10,13 +10,11 @@ import {
     ChevronRight,
     ClipboardList,
     ListChecks,
-    Package,
     Pencil,
     Plus,
     Printer,
     RotateCcw,
     Save,
-    Scale,
     Trash2,
     Wifi,
 } from 'lucide-react';
@@ -35,7 +33,19 @@ import { defaultScaleConfig, formatWeight, loadScaleConfig } from '@/lib/scaleCo
 import { getCurrentRole } from '@/lib/userRole';
 import { getAuthUser } from '@/lib/authStorage';
 import api from '@/lib/api';
-import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import { displayCode, formatPickedMaterial, materialType, normalizeApiList, resolveBackendMaterial, toPickedMaterial } from '@/lib/materialsAdapter';
+import MetalArt, { metalPalette } from '@/components/UI/MetalArt';
+
+// poruke servisa vage su na engleskom; radnici ih vide na našem
+const SIGNAL_TEXT = {
+    'Signal not initialized': 'Vaga nije povezana',
+    'No signal for this location/scale yet': 'Nema signala vage za ovu lokaciju',
+    'Signal stale': 'Signal vage kasni',
+    'Signal mode disabled': 'Signal vage je isključen',
+    'RS232 signal active': 'Signal vage uživo',
+    'RS232 connected, waiting for data': 'Vaga povezana, čeka podatke',
+    'Remote scale ingest active': 'Signal vage uživo',
+};
 
 function localYmd(d = new Date()) {
     const y = d.getFullYear();
@@ -57,6 +67,12 @@ function contractPartnerName(contract) {
 function contractLabel(contract) {
     const dir = contract.direction === 'SELL' ? 'Prodaja' : 'Nabavka';
     return `${contract.code} — ${contractPartnerName(contract) || '-'} — ${dir}`;
+}
+
+function materialLabel(material) {
+    if (!material) return '-';
+    const code = displayCode(material.code);
+    return code ? `${material.name} (${code})` : material.name || '-';
 }
 
 /* ---------- Panel narudžbe: koliko je ispunjeno i koliko je ostalo ---------- */
@@ -110,7 +126,7 @@ function ContractInfo({ contract, materialId, netKg = 0 }) {
                                 <div key={i.id} className="row-between" style={{ fontSize: 12.5, fontWeight: active ? 700 : 400 }}>
                                     <span className="row" style={{ gap: 6, minWidth: 0 }}>
                                         {active && <Badge tone="info">Na vagi</Badge>}
-                                        <span>{i.material?.code || '-'} · {i.material?.name || ''}</span>
+                                        <span>{materialLabel(i.material)}</span>
                                     </span>
                                     <span className="font-mono">{fmtKg(i.doneKg)}</span>
                                 </div>
@@ -130,7 +146,7 @@ function ContractInfo({ contract, materialId, netKg = 0 }) {
                                     label={(
                                         <span className="row" style={{ gap: 6 }}>
                                             {active && <Badge tone="info">Na vagi</Badge>}
-                                            <span>{i.material?.code || '-'} · {i.material?.name || ''}</span>
+                                            <span>{materialLabel(i.material)}</span>
                                         </span>
                                     )}
                                     valueText={planned !== null ? `${fmtNum(done)} / ${fmtNum(planned)} kg` : fmtKg(done)}
@@ -159,21 +175,23 @@ function ContractInfo({ contract, materialId, netKg = 0 }) {
 }
 
 /* ---------- Korak vaganja (1. / 2. mjerenje) ---------- */
-function WeighStep({ index, title, valueKg, done, disabled, onClick, hint }) {
+function WeighStep({ index, title, valueKg, liveKg, done, disabled, onClick }) {
+    const state = done ? 'done' : disabled ? 'locked' : 'ready';
+    const hint = {
+        done: disabled ? 'Sačuvano' : 'Sačuvano · klikni za ponovno vaganje',
+        ready: `na vagi sada ${fmtNum(liveKg)} kg`,
+        locked: 'čeka 1. mjerenje',
+    }[state];
     return (
-        <button
-            type="button"
-            className="gate-step"
-            data-state={done ? 'done' : disabled ? 'locked' : 'ready'}
-            onClick={onClick}
-            disabled={disabled || done}
-        >
-            <span className="gate-step-num">{done ? <Check size={16} strokeWidth={3} /> : index}</span>
-            <span className="gate-step-body">
-                <span className="gate-step-title">{title}</span>
-                <span className="gate-step-value">{fmtNum(valueKg)} <small>kg</small></span>
-                <span className="gate-step-hint">{done ? 'Sačuvano' : hint}</span>
+        <button type="button" className="gate-step" data-state={state} onClick={onClick} disabled={disabled}>
+            <span className="gate-step-title">
+                {index} · {title}
+                {done && <Check size={15} strokeWidth={3} aria-label="završeno" />}
             </span>
+            {state === 'ready'
+                ? <span className="gate-step-cta">Očitaj vagu</span>
+                : <span className="gate-step-value">{state === 'locked' ? '—' : fmtNum(valueKg)} <small>kg</small></span>}
+            <span className="gate-step-hint">{hint}</span>
         </button>
     );
 }
@@ -219,6 +237,7 @@ export default function GatePage() {
     const [selectedAnnouncementId, setSelectedAnnouncementId] = useState('');
     const [contracts, setContracts] = useState([]);
     const [materials, setMaterials] = useState([]);
+    const [history, setHistory] = useState({ carriers: [], documents: [], plates: [], drivers: [] });
     const [inspectionWorkers, setInspectionWorkers] = useState([]);
     const [inspectionWorkerId, setInspectionWorkerId] = useState('');
     const [printWeighSlip, setPrintWeighSlip] = useState(true);
@@ -226,7 +245,7 @@ export default function GatePage() {
     const [selectedTicketId, setSelectedTicketId] = useState('');
     const [listDateFrom, setListDateFrom] = useState(() => localYmd());
     const [listDateTo, setListDateTo] = useState(() => localYmd());
-    const [ticketDraft, setTicketDraft] = useState({ plate: '', driver: '', pricePerKg: '', supplierId: '', materialId: '', contractId: '', gross: '', tare: '' });
+    const [ticketDraft, setTicketDraft] = useState({ plate: '', driver: '', carrier: '', sellerDocument: '', pricePerKg: '', supplierId: '', materialId: '', contractId: '', gross: '', tare: '' });
     const [partnerCreateTarget, setPartnerCreateTarget] = useState('newTicket');
     const [gateError, setGateError] = useState('');
     const [gateInfo, setGateInfo] = useState('');
@@ -250,12 +269,15 @@ export default function GatePage() {
         transactionType: 'IN',
         contractId: '',
         driver: '',
+        carrier: '',
+        sellerDocument: '',
     });
     const [packagingRows, setPackagingRows] = useState([
         { id: `pkg-${Date.now()}`, type: 'Palete', kg: '' },
     ]);
     const [closeLocation, setCloseLocation] = useState('Otvoreni lager C');
     const [closeDriverName, setCloseDriverName] = useState('');
+    const [closeDocument, setCloseDocument] = useState('');
     const [newPartnerForm, setNewPartnerForm] = useState({
         name: '',
         city: '',
@@ -286,14 +308,15 @@ export default function GatePage() {
         const res = await api.get('/sourcing/suppliers');
         const data = normalizeApiList(res);
         setSuppliers(data);
-        if (data[0]) {
-            setNewTicketForm((prev) => ({ ...prev, supplierId: prev.supplierId || data[0].id }));
-        }
     };
     const refreshAnnouncements = async () => {
         const res = await api.get('/gate/announcements');
         setAnnouncements(normalizeApiList(res));
     };
+
+    const refreshHistory = () => api.get('/gate/history')
+        .then((res) => setHistory({ carriers: [], documents: [], plates: [], drivers: [], ...(res?.data?.data || {}) }))
+        .catch(() => null);
 
     const refreshMaterials = async () => {
         const res = await api.get('/materials');
@@ -406,7 +429,7 @@ export default function GatePage() {
             await refreshAnnouncements();
             if (createdAnnouncement?.id) {
                 setSelectedAnnouncementId(createdAnnouncement.id);
-                const createdLabel = `${createdAnnouncement.code || createdAnnouncement.id} — ${createdAnnouncement.material?.code || '-'} — ${createdAnnouncement.truck || 'bez tablica'}`;
+                const createdLabel = `${createdAnnouncement.code || createdAnnouncement.id} — ${createdAnnouncement.material?.name || '-'} — ${createdAnnouncement.truck || 'bez tablica'}`;
                 setSelectedAnnouncementQuery(createdLabel);
             }
             setCreateAnnouncementOpen(false);
@@ -431,13 +454,15 @@ export default function GatePage() {
     const printWeighSlipDocument = (ticket, targetWindow = null, overrides = {}) => {
         if (typeof window === 'undefined' || !ticket) return;
         const inspectorName = getInspectionWorkerName() || '-';
-        const driverName = String(overrides.driverName || '').trim() || '-';
+        const driverName = String(overrides.driverName || ticket.driver || '').trim() || '-';
+        const documentNo = String(overrides.sellerDocument || ticket.sellerDocument || '').trim() || '-';
+        const carrierName = String(overrides.carrier || ticket.carrier || '').trim() || '-';
         const packagingList = Array.isArray(ticket?.packagingDetails) ? ticket.packagingDetails : normalizedPackagingRows;
         const packagingPrintLines = packagingList
             .map((row) => ({ type: String(row?.type || '').trim(), kg: Number(row?.kg || 0) }))
             .filter((row) => row.type || row.kg > 0);
         const packagingPrintText = packagingPrintLines.length
-            ? packagingPrintLines.map((row) => `${row.type || 'Ambalaža'}: ${Number(row.kg || 0).toLocaleString()} kg`).join(' | ')
+            ? packagingPrintLines.map((row) => `${row.type || 'Ambalaža'}: ${Number(row.kg || 0).toLocaleString('de-DE')} kg`).join(' | ')
             : '-';
         const announcementCode = announcements.find((item) => item.id === selectedAnnouncementId)?.code || '-';
         const orderCode = contracts.find((c) => c.id === ticket.contractId)?.code || '-';
@@ -445,7 +470,7 @@ export default function GatePage() {
         const now = new Date();
         const vagarName = authUser?.name || inspectorName || '-';
         const measureDate = new Date(ticket.updatedAt || ticket.date || now);
-        const formatKg = (value) => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+        const formatKg = (value) => Number(value || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 });
         const printWindow = targetWindow || window.open('', '_blank', 'width=900,height=700');
         if (!printWindow) return;
 
@@ -463,9 +488,10 @@ export default function GatePage() {
                   <div class="field"><span class="label">Vozač:</span><span class="value">${htmlEscape(driverName)}</span></div>
                   <div class="field"><span class="label">Komitent:</span><span class="value">${htmlEscape(ticket.supplier?.name || '-')}</span></div>
                   <div class="field"><span class="label">Registarski broj:</span><span class="value">${htmlEscape(ticket.plate || '-')}</span></div>
+                  <div class="field"><span class="label">Prevoznik:</span><span class="value">${htmlEscape(carrierName)}</span></div>
                 </div>
                 <div class="field" style="grid-template-columns: 200px 1fr;">
-                  <span class="label">Broj ličnog dokumenta:</span><span class="value">-</span>
+                  <span class="label">Broj ličnog dokumenta:</span><span class="value">${htmlEscape(documentNo)}</span>
                 </div>
                 <div class="blocks">
                   <div class="block">
@@ -476,17 +502,16 @@ export default function GatePage() {
                   </div>
                   <div class="block">
                     <div class="block-title">Merenje je izvršeno:</div>
-                    <div class="date-row"><span>Datum:</span><span style="text-align:right;">${htmlEscape(measureDate.toLocaleDateString())}</span></div>
-                    <div class="date-row"><span>Vreme:</span><span style="text-align:right;">${htmlEscape(measureDate.toLocaleTimeString())}</span></div>
+                    <div class="date-row"><span>Datum:</span><span style="text-align:right;">${htmlEscape(measureDate.toLocaleDateString('de-DE'))}</span></div>
+                    <div class="date-row"><span>Vreme:</span><span style="text-align:right;">${htmlEscape(measureDate.toLocaleTimeString('de-DE'))}</span></div>
                     <div style="font-size: 11px; margin-top: 14px; color:#555;">Tip: ${htmlEscape(transactionType)} | Najava: ${htmlEscape(announcementCode)} | Narudžba: ${htmlEscape(orderCode)}</div>
                   </div>
                 </div>
                 <div class="notes"><span class="label">Ambalaža/Odbitak:</span> ${htmlEscape(packagingPrintText)}</div>
                 <div class="bottom">
                   <div><span class="label">Vagar:</span> <span class="signature">${htmlEscape(vagarName)}</span></div>
-                  <div><span class="label">Primio/Predao:</span> <span class="signature">${htmlEscape(inspectorName)}</span></div>
                 </div>
-                <div class="foot-time">${htmlEscape(now.toLocaleDateString())} ${htmlEscape(now.toLocaleTimeString())}</div>
+                <div class="foot-time">${htmlEscape(now.toLocaleDateString('de-DE'))} ${htmlEscape(now.toLocaleTimeString('de-DE'))}</div>
                 </div>`;
 
         try {
@@ -575,6 +600,7 @@ export default function GatePage() {
         });
         refreshContracts().catch(() => setContracts([]));
         refreshMaterials().catch(() => setMaterials([]));
+        refreshHistory();
         if (typeof window !== 'undefined') {
             const onResize = () => {
                 const width = window.innerWidth;
@@ -609,7 +635,7 @@ export default function GatePage() {
             item.id === announcedMaterialId || (announcedMaterialCode && item.code === announcedMaterialCode)
         );
         if (resolvedMaterial) {
-            setSelectedMaterial(resolvedMaterial);
+            setSelectedMaterial(toPickedMaterial(resolvedMaterial));
         }
     }, [selectedAnnouncementId, announcements, materials]);
 
@@ -691,15 +717,27 @@ export default function GatePage() {
         const values = [
             ...tickets.map((ticket) => String(ticket?.plate || '').trim()),
             ...announcements.map((item) => String(item?.truck || '').trim()),
+            ...history.plates,
         ].filter(Boolean);
         return [...new Set(values)];
-    }, [tickets, announcements]);
+    }, [tickets, announcements, history.plates]);
     const knownDrivers = useMemo(() => {
-        const values = tickets
-            .map((ticket) => String(ticket?.driver || '').trim())
-            .filter(Boolean);
+        const values = [
+            ...tickets.map((ticket) => String(ticket?.driver || '').trim()),
+            ...history.drivers.map((d) => d.name),
+        ].filter(Boolean);
         return [...new Set(values)];
-    }, [tickets]);
+    }, [tickets, history.drivers]);
+    // izbor poznatog vozača popuni njegov zadnji dokument i prevoznika (ako su prazni)
+    const withDriverHistory = (prev, driver) => {
+        const known = history.drivers.find((d) => d.name.toLowerCase() === String(driver || '').trim().toLowerCase());
+        return {
+            ...prev,
+            driver,
+            sellerDocument: prev.sellerDocument || known?.document || '',
+            carrier: prev.carrier || known?.carrier || '',
+        };
+    };
     const supplierLookupOptions = useMemo(
         () => suppliers.map((supplier) => ({
             id: supplier.id,
@@ -710,7 +748,7 @@ export default function GatePage() {
     const announcementLookupOptions = useMemo(
         () => announcements.map((item) => ({
             id: item.id,
-            label: `${item.code || item.id} — ${item.material?.code || '-'} — ${item.truck || 'bez tablica'}`,
+            label: `${item.code || item.id} — ${item.material?.name || '-'} — ${item.truck || 'bez tablica'}`,
         })),
         [announcements]
     );
@@ -784,7 +822,7 @@ export default function GatePage() {
                 contractId,
                 supplierId: partnerSupplier?.id || prev.supplierId,
             }));
-            if (singleMaterial) setSelectedMaterial(singleMaterial);
+            if (singleMaterial) setSelectedMaterial(toPickedMaterial(singleMaterial));
         } else {
             setTicketDraft((prev) => ({
                 ...prev,
@@ -797,7 +835,8 @@ export default function GatePage() {
 
     const handleContractMaterialChange = (materialId) => {
         if (isNewMode) {
-            setSelectedMaterial(materials.find((m) => m.id === materialId) || null);
+            const picked = materials.find((m) => m.id === materialId);
+            setSelectedMaterial(picked ? toPickedMaterial(picked) : null);
         } else {
             setTicketDraft((prev) => ({ ...prev, materialId }));
         }
@@ -806,8 +845,11 @@ export default function GatePage() {
     useEffect(() => {
         if (panelMode !== 'ticket' || !activeTicket) return;
         setTicketDraft({
+            id: activeTicket.id,
             plate: activeTicket.plate || '',
             driver: activeTicket.driver || '',
+            carrier: activeTicket.carrier || '',
+            sellerDocument: activeTicket.sellerDocument || '',
             pricePerKg: String(activeTicket.pricePerKg || 0),
             supplierId: activeTicket.supplierId || activeTicket.supplier?.id || '',
             materialId: activeTicket.materialId || activeTicket.material?.id || '',
@@ -826,6 +868,16 @@ export default function GatePage() {
             setPackagingRows([{ id: `pkg-${Date.now()}`, type: 'Palete', kg: '' }]);
         }
     }, [activeTicket?.id, panelMode]);
+    // poslije vaganja osvježi bruto/taru/cijenu u formi, inače „Sačuvaj izmjene” vrati staru vrijednost
+    useEffect(() => {
+        if (panelMode !== 'ticket' || !activeTicket) return;
+        setTicketDraft((prev) => ({
+            ...prev,
+            pricePerKg: String(activeTicket.pricePerKg || 0),
+            gross: String(Number(activeTicket.gross || 0)),
+            tare: String(Number(activeTicket.tare || 0)),
+        }));
+    }, [activeTicket?.gross, activeTicket?.tare, activeTicket?.pricePerKg]);
     useEffect(() => {
         const selected = supplierLookupOptions.find((item) => item.id === newTicketForm.supplierId);
         setNewSupplierQuery(selected?.label || '');
@@ -848,7 +900,7 @@ export default function GatePage() {
         setPanelMode('new');
         setSelectedMaterial(null);
         setSelectedAnnouncementId('');
-        setNewTicketForm((prev) => ({ ...prev, plate: '', driver: '', contractId: '', transactionType: 'IN' }));
+        setNewTicketForm((prev) => ({ ...prev, plate: '', driver: '', carrier: '', sellerDocument: '', supplierId: '', contractId: '', transactionType: 'IN' }));
         setGateError('');
         setGateInfo('');
     };
@@ -880,7 +932,9 @@ export default function GatePage() {
             const payload = {
                 date: new Date().toISOString(),
                 plate: String(newTicketForm.plate || '').trim() || 'N/A',
-                driver: newTicketForm.driver || null,
+                driver: String(newTicketForm.driver || '').trim() || null,
+                carrier: String(newTicketForm.carrier || '').trim() || null,
+                sellerDocument: String(newTicketForm.sellerDocument || '').trim() || null,
                 supplierId: newTicketForm.supplierId || null,
                 materialId: backendMaterial?.id || undefined,
                 contractId: newTicketForm.contractId || null,
@@ -902,7 +956,7 @@ export default function GatePage() {
                 : 'Novo vaganje je kreirano sa privremenim materijalom. Potvrdi tačan materijal prije zatvaranja.');
             setSelectedMaterial(null);
             setSelectedAnnouncementId('');
-            setNewTicketForm((prev) => ({ ...prev, plate: '', driver: '', contractId: '' }));
+            setNewTicketForm((prev) => ({ ...prev, plate: '', driver: '', carrier: '', sellerDocument: '', supplierId: '', contractId: '' }));
             if (createdTicket?.id) {
                 setSelectedTicketId(createdTicket.id);
             }
@@ -919,6 +973,7 @@ export default function GatePage() {
             setGateError('Vaganje nije moguće: trenutna težina mora biti veća od 0 kg.');
             return;
         }
+        if (firstStepDone && !window.confirm(`Ponovo izvagati ${stepOneTitle.toLowerCase()}? Sačuvano: ${fmtNum(stepOneKg)} kg → novo: ${fmtNum(weight)} kg.`)) return;
         try {
             if (isOutboundFlow) {
                 await api.post(`/gate/tickets/${activeTicket.id}/first-weigh`, { tare: weight });
@@ -966,6 +1021,8 @@ export default function GatePage() {
             await api.put(`/gate/tickets/${activeTicket.id}`, {
                 plate: String(ticketDraft.plate || '').trim() || 'N/A',
                 driver: String(ticketDraft.driver || '').trim() || null,
+                carrier: String(ticketDraft.carrier || '').trim() || null,
+                sellerDocument: String(ticketDraft.sellerDocument || '').trim() || null,
                 pricePerKg,
                 supplierId: ticketDraft.supplierId || null,
                 materialId: ticketDraft.materialId || undefined,
@@ -1017,6 +1074,7 @@ export default function GatePage() {
             setGateError(`2. vaganje nije moguće: ${isOutboundFlow ? 'bruto' : 'tara'} mora biti veća od 0 kg.`);
             return;
         }
+        if (secondStepDone && !window.confirm(`Ponovo izvagati ${stepTwoTitle.toLowerCase()}? Sačuvano: ${fmtNum(stepTwoKg)} kg → novo: ${fmtNum(secondWeight)} kg.`)) return;
         if (Number(totalPackagingKg || 0) <= 0) {
             const proceedWithoutPackaging = window.confirm(
                 'Nije unijeta ambalaža (odbitak 0 kg). Da li sigurno želiš nastaviti sa 2. vaganjem?'
@@ -1039,7 +1097,6 @@ export default function GatePage() {
             }
             await api.post(`/gate/tickets/${activeTicket.id}/second-weigh`, payload);
             await refreshTickets();
-            setPackagingRows([{ id: `pkg-${Date.now()}`, type: 'Palete', kg: '' }]);
             setGateInfo('Drugo vaganje je sačuvano.');
             setGateError('');
         } catch (error) {
@@ -1049,7 +1106,9 @@ export default function GatePage() {
 
     const handleOpenComplete = () => {
         if (!activeTicket?.id) return;
-        setCloseDriverName(activeTicket?.driver || '');
+        // nesačuvan unos iz forme ima prednost nad zadnjim sačuvanim
+        setCloseDriverName(ticketDraft.driver || activeTicket?.driver || '');
+        setCloseDocument(ticketDraft.sellerDocument || activeTicket?.sellerDocument || '');
         if (activeTicket?.type === 'OUT') {
             setNextOutboundMaterialId(activeTicket?.material?.id || activeTicket?.materialId || '');
         } else {
@@ -1075,6 +1134,10 @@ export default function GatePage() {
         }
         try {
             setCloseSubmitting(true);
+            const driverValue = String(closeDriverName || '').trim() || null;
+            const documentValue = String(closeDocument || '').trim() || null;
+            const carrierValue = String(ticketDraft.carrier || '').trim() || null;
+            await api.put(`/gate/tickets/${activeTicket.id}`, { driver: driverValue, carrier: carrierValue, sellerDocument: documentValue });
             const closeRes = await api.post(`/gate/tickets/${activeTicket.id}/close`, {
                 location: closeLocation,
                 inspectorId: inspectionWorkerId || undefined,
@@ -1084,15 +1147,18 @@ export default function GatePage() {
             });
             const closedTicket = closeRes?.data?.data || activeTicket;
             if (printWeighSlip) {
-                printWeighSlipDocument(closedTicket, preOpenedPrintWindow, { driverName: closeDriverName });
+                printWeighSlipDocument(closedTicket, preOpenedPrintWindow, { driverName: driverValue, carrier: carrierValue, sellerDocument: documentValue });
             }
             // narudžba je ažurirana na backendu: povuci svježe stanje
             await refreshContracts().catch(() => null);
+            refreshHistory();
             if (continueOutbound && activeTicket?.type === 'OUT') {
                 const nextRes = await api.post('/gate/tickets', {
                     date: new Date().toISOString(),
                     plate: activeTicket?.plate || '',
-                    driver: closeDriverName || activeTicket?.driver || null,
+                    driver: driverValue,
+                    carrier: carrierValue,
+                    sellerDocument: documentValue,
                     supplierId: activeTicket?.supplierId || activeTicket?.supplier?.id || null,
                     materialId: nextMaterialForContinue,
                     contractId: activeTicket?.contractId || null,
@@ -1112,6 +1178,7 @@ export default function GatePage() {
                 }
                 setCompleteOpen(false);
                 setCloseDriverName('');
+                setCloseDocument('');
                 setGateInfo('Vaganje je zatvoreno i otvoreno je novo OUT vaganje. Nastavi sa brutom.');
                 setGateError('');
                 return;
@@ -1119,6 +1186,7 @@ export default function GatePage() {
             await refreshTickets();
             setCompleteOpen(false);
             setCloseDriverName('');
+            setCloseDocument('');
             const isOutbound = activeTicket?.type === 'OUT';
             setGateInfo(isOutbound ? 'Vaganje je zatvoreno i stanje je umanjeno.' : 'Vaganje je zatvoreno i lot je kreiran.');
             setGateError('');
@@ -1143,20 +1211,57 @@ export default function GatePage() {
     const contractLocked = !isNewMode && (isTicketClosed || isTicketVoidOrCancelled);
     const contractItems = selectedContract?.items || [];
 
+    // automatsko čuvanje 1 s nakon zadnjeg unosa; korekcije vage i cijene idu samo preko „Sačuvaj izmjene”
+    useEffect(() => {
+        if (panelMode !== 'ticket' || !activeTicket?.id || ticketDraft.id !== activeTicket.id) return undefined;
+        if (isTicketClosed || isTicketVoidOrCancelled) return undefined;
+        const changes = {
+            plate: String(ticketDraft.plate || '').trim() || 'N/A',
+            driver: String(ticketDraft.driver || '').trim() || null,
+            carrier: String(ticketDraft.carrier || '').trim() || null,
+            sellerDocument: String(ticketDraft.sellerDocument || '').trim() || null,
+            supplierId: ticketDraft.supplierId || null,
+            contractId: ticketDraft.contractId || null,
+            ...(ticketDraft.materialId ? { materialId: ticketDraft.materialId } : {}),
+        };
+        const dirty = Object.entries(changes).some(([key, value]) => (activeTicket[key] ?? null) !== value);
+        if (!dirty) return undefined;
+        const ticketId = activeTicket.id;
+        const timer = setTimeout(async () => {
+            try {
+                await api.put(`/gate/tickets/${ticketId}`, changes);
+                await refreshTickets();
+                setGateError('');
+                setGateInfo('Izmjene su automatski sačuvane.');
+            } catch (error) {
+                setGateError(error?.response?.data?.error || 'Automatsko čuvanje nije uspjelo. Pritisni „Sačuvaj izmjene”.');
+            }
+        }, 1000);
+        return () => clearTimeout(timer);
+    }, [
+        ticketDraft.id, ticketDraft.plate, ticketDraft.driver, ticketDraft.carrier, ticketDraft.sellerDocument,
+        ticketDraft.supplierId, ticketDraft.contractId, ticketDraft.materialId,
+        activeTicket, panelMode, isTicketClosed, isTicketVoidOrCancelled, refreshTickets,
+    ]);
+
     const stepOneTitle = isOutboundFlow ? 'Prazan (tara)' : 'Pun (bruto)';
     const stepTwoTitle = isOutboundFlow ? 'Pun (bruto)' : 'Prazan (tara)';
     const stepOneKg = isOutboundFlow ? Number(activeTicket?.tare || 0) : Number(activeTicket?.gross || 0);
     const stepTwoKg = isOutboundFlow ? Number(activeTicket?.gross || 0) : Number(activeTicket?.tare || 0);
     const pendingNetForOrder = !isNewMode && !isTicketClosed && !isTicketVoidOrCancelled ? Number(activeTicket?.net || 0) : 0;
     const signalTone = scaleSignal.signalAvailable ? 'success' : 'warning';
-    const currentMaterialLabel = isNewMode
-        ? (selectedMaterial ? formatPickedMaterial(selectedMaterial) : '')
-        : (materials.find((m) => m.id === ticketDraft.materialId) ? formatPickedMaterial(materials.find((m) => m.id === ticketDraft.materialId)) : '');
+    const currentMaterial = isNewMode ? selectedMaterial : materials.find((m) => m.id === ticketDraft.materialId);
+    const currentMaterialType = currentMaterial ? (currentMaterial.categoryName || materialType(currentMaterial)) : '';
 
     return (
         <div className="ui-page gate-page">
             <PageHeader
-                title={isNewMode ? 'Novo vaganje' : `Vaganje ${activeTicket?.code || ''}`}
+                title={isNewMode ? 'Novo vaganje' : (
+                    <span className="gate-title">
+                        Vaganje <span className="font-code">{activeTicket?.code || ''}</span>
+                        {activeTicket?.status && <StatusBadge status={activeTicket.status} />}
+                    </span>
+                )}
                 subtitle={clockLabel || '\u00a0'}
                 actions={(
                     <>
@@ -1188,17 +1293,13 @@ export default function GatePage() {
             <Alert tone="danger" onClose={() => setGateError('')}>{gateError}</Alert>
 
             <div className="gate-grid">
-                {/* ---------- Lijevo: vagarski list ---------- */}
-                <div className="stack" style={{ minWidth: 0 }}>
-                    <section className="ui-card">
-                        <div className="ui-card-header" style={{ flexWrap: 'wrap' }}>
-                            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-                                <span className="ui-stat-icon" style={{ width: 30, height: 30 }}><Scale size={16} /></span>
-                                <div>
-                                    <div className="ui-card-title">Vagarski list</div>
-                                    <div className="ui-card-subtitle">R.br: <b className="font-code">{isNewMode ? 'NOVO' : (activeTicket?.code || '-')}</b></div>
-                                </div>
-                                {!isNewMode && activeTicket?.status && <StatusBadge status={activeTicket.status} />}
+                <div className="gate-main">
+                    {/* ---------- Vaga ---------- */}
+                    <section className="gate-scale" aria-label="Vaga">
+                        <div className="gate-scale-top">
+                            <div className="gate-scale-status">
+                                <span className="gate-scale-label">Vaga</span>
+                                <span className="gate-signal" data-tone={signalTone}><span aria-hidden="true" />{SIGNAL_TEXT[scaleSignal.message] || scaleSignal.message}</span>
                             </div>
                             {isNewMode ? (
                                 <div className="gate-type-toggle" role="radiogroup" aria-label="Vrsta vaganja">
@@ -1217,32 +1318,120 @@ export default function GatePage() {
                                                 data-type={opt.value}
                                                 onClick={() => !checked && setNewTicketForm((p) => ({ ...p, transactionType: opt.value, contractId: '' }))}
                                             >
-                                                <Icon size={16} /> {opt.label}
+                                                <Icon size={18} /> {opt.label}
                                             </button>
                                         );
                                     })}
                                 </div>
                             ) : (
-                                <Badge tone={displayType === 'OUT' ? 'orange' : 'info'}>
-                                    {displayType === 'OUT' ? <ArrowUpFromLine size={13} /> : <ArrowDownToLine size={13} />}
-                                    {displayType === 'OUT' ? 'IZLAZ' : 'ULAZ'}
-                                </Badge>
+                                <span className="gate-dir" data-type={displayType}>
+                                    {displayType === 'OUT' ? <ArrowUpFromLine size={16} /> : <ArrowDownToLine size={16} />}
+                                    {displayType === 'OUT' ? 'IZLAZ · prodaja' : 'ULAZ · otkup'}
+                                </span>
                             )}
                         </div>
+                        <div className="gate-scale-readout" aria-live="polite">{weightText}</div>
+                        <div className="gate-scale-manual">
+                            <label className="gate-manual-field">
+                                <span>Ručno</span>
+                                <input
+                                    type="number"
+                                    value={liveWeight}
+                                    aria-label="Težina (ručni unos)"
+                                    onChange={(event) => {
+                                        setManualWeightOverride(true);
+                                        setLiveWeight(Number(event.target.value || 0));
+                                    }}
+                                />
+                            </label>
+                            <button
+                                type="button"
+                                className="gate-manual-btn"
+                                data-active={manualWeightOverride}
+                                onClick={() => setManualWeightOverride((prev) => !prev)}
+                            >
+                                {manualWeightOverride ? <Pencil size={16} /> : <Wifi size={16} />}
+                                {manualWeightOverride ? 'Ručni unos' : 'Signal vage'}
+                            </button>
+                            <span className="gate-scale-hint">
+                                {manualWeightOverride ? 'Ručna korekcija je uključena. Klikni „Ručni unos” za povratak na vagu.' : 'Ručni unos samo za korekciju, inače se čita vaga.'}
+                            </span>
+                        </div>
+                    </section>
 
+                    {/* ---------- Koraci vaganja ---------- */}
+                    {!isNewMode && activeTicket && (
+                        <section className="ui-card">
+                            <div className="ui-card-header">
+                                <div className="ui-card-title gate-h2">Mjerenje</div>
+                                <div className="ui-card-subtitle">
+                                    {isOutboundFlow ? 'Izlaz: prvo prazno vozilo, zatim puno' : 'Ulaz: prvo puno vozilo, zatim prazno'}
+                                </div>
+                            </div>
+                            <div className="ui-card-body">
+                                <div className="gate-steps">
+                                    <WeighStep
+                                        index={1}
+                                        title={stepOneTitle}
+                                        valueKg={stepOneKg}
+                                        liveKg={liveWeight}
+                                        done={firstStepDone}
+                                        disabled={isTicketClosed || isTicketVoidOrCancelled}
+                                        onClick={handleFirstWeigh}
+                                    />
+                                    <WeighStep
+                                        index={2}
+                                        title={stepTwoTitle}
+                                        valueKg={stepTwoKg}
+                                        liveKg={isOutboundFlow ? liveWeight : tareWeight}
+                                        done={secondStepDone}
+                                        disabled={!firstStepDone || isTicketClosed || isTicketVoidOrCancelled}
+                                        onClick={handleSecondWeigh}
+                                    />
+                                    <div className="gate-net" data-ready={secondStepDone}>
+                                        <span className="gate-net-label">Neto</span>
+                                        <span className="gate-net-value">{secondStepDone ? fmtNum(activeTicket?.net) : '—'} <small>kg</small></span>
+                                        <span className="gate-net-hint">
+                                            {!secondStepDone ? 'poslije 2. mjerenja'
+                                                : Number(totalPackagingKg || 0) > 0 ? `odbitak ambalaže ${fmtKg(totalPackagingKg)}`
+                                                    : isTicketClosed ? 'knjiženo na stanje' : 'spremno za zatvaranje'}
+                                        </span>
+                                    </div>
+                                </div>
+                                {isTareFallback && (
+                                    <Alert tone="warning" style={{ marginTop: 14 }}>
+                                        Live signal nije dostupan — korišten je zadnji poznati tara podatak sa vaganja.
+                                    </Alert>
+                                )}
+                            </div>
+                        </section>
+                    )}
+
+                    {/* ---------- Podaci o vaganju ---------- */}
+                    <section className="ui-card">
+                        <div className="ui-card-header">
+                            <div className="ui-card-title gate-h2">Podaci o vaganju</div>
+                        </div>
                         <div className="ui-card-body">
                             <div className="ui-form-grid gate-form">
-                                <Field label="Artikl">
+                                <Field label="Materijal" span="all">
                                     <button
                                         type="button"
-                                        className="ui-input gate-picker-btn"
+                                        className="gate-material-btn"
+                                        disabled={contractLocked}
                                         onClick={() => {
                                             setMaterialPickerTarget(isNewMode ? 'newTicket' : 'ticketDetails');
                                             setMaterialPickerOpen(true);
                                         }}
                                     >
-                                        <Package size={16} />
-                                        <span className={currentMaterialLabel ? '' : 'muted'}>{currentMaterialLabel || 'Odaberi materijal'}</span>
+                                        <span className="gate-material-art" style={{ background: metalPalette(currentMaterialType).bg }}>
+                                            <MetalArt type={currentMaterialType} width={42} />
+                                        </span>
+                                        <span className="gate-material-text">
+                                            <b>{currentMaterial?.name || 'Odaberi materijal'}</b>
+                                            <span>{currentMaterial ? [currentMaterialType, displayCode(currentMaterial.code)].filter(Boolean).join(' · ') : 'Klikni i izaberi iz kataloga'}</span>
+                                        </span>
+                                        {!contractLocked && <span className="gate-material-change">{currentMaterial ? 'Promijeni' : 'Odaberi'}</span>}
                                     </button>
                                 </Field>
                                 <Field label="Komitent">
@@ -1267,6 +1456,37 @@ export default function GatePage() {
                                         <Button variant="secondary" size="lg" icon={Plus} onClick={() => openCreatePartnerModal(isNewMode ? 'newTicket' : 'ticketDetails')}>Novi</Button>
                                     </div>
                                 </Field>
+                                <Field label={`Narudžba (opciono) — ${isOutboundFlow ? 'prodaja' : 'nabavka'}`}>
+                                    <select
+                                        className="ui-input lg"
+                                        value={selectedContractId || ''}
+                                        disabled={contractLocked}
+                                        onChange={(e) => handleContractChange(e.target.value)}
+                                    >
+                                        <option value="">- Bez narudžbe -</option>
+                                        {contractOptions.map((c) => (
+                                            <option key={c.id} value={c.id}>{contractLabel(c)}</option>
+                                        ))}
+                                    </select>
+                                </Field>
+                                {selectedContract && contractItems.length > 1 && (
+                                    <Field label="Materijal sa narudžbe" span="all">
+                                        <select
+                                            className="ui-input lg"
+                                            value={currentMaterialId || ''}
+                                            disabled={contractLocked}
+                                            onChange={(e) => handleContractMaterialChange(e.target.value)}
+                                        >
+                                            <option value="">- Odaberi -</option>
+                                            {contractItems.map((i) => {
+                                                const rem = i.qtyKg !== null && i.qtyKg !== undefined
+                                                    ? ` — preostalo ${fmtKg(Math.max(0, Number(i.qtyKg) - Number(i.doneKg || 0)))}`
+                                                    : '';
+                                                return <option key={i.id} value={i.materialId}>{materialLabel(i.material)}{rem}</option>;
+                                            })}
+                                        </select>
+                                    </Field>
+                                )}
 
                                 <Field label="Registarski broj">
                                     <input
@@ -1284,27 +1504,35 @@ export default function GatePage() {
                                         list="gate-known-drivers"
                                         value={isNewMode ? newTicketForm.driver : ticketDraft.driver}
                                         onChange={(e) => isNewMode
-                                            ? setNewTicketForm((p) => ({ ...p, driver: e.target.value }))
-                                            : setTicketDraft((p) => ({ ...p, driver: e.target.value }))}
+                                            ? setNewTicketForm((p) => withDriverHistory(p, e.target.value))
+                                            : setTicketDraft((p) => withDriverHistory(p, e.target.value))}
+                                    />
+                                </Field>
+                                <Field label="Prevoznik" hint="Nudi prevoznike iz ranijih vaganja">
+                                    <input
+                                        className="ui-input lg"
+                                        placeholder="Firma koja vozi"
+                                        list="gate-known-carriers"
+                                        value={isNewMode ? newTicketForm.carrier : ticketDraft.carrier}
+                                        onChange={(e) => isNewMode
+                                            ? setNewTicketForm((p) => ({ ...p, carrier: e.target.value }))
+                                            : setTicketDraft((p) => ({ ...p, carrier: e.target.value }))}
+                                    />
+                                </Field>
+                                <Field label="Lični dokument" hint="Popuni se sam kad izabereš poznatog vozača">
+                                    <input
+                                        className="ui-input lg font-code"
+                                        placeholder="Broj lične karte / pasoša"
+                                        list="gate-known-documents"
+                                        value={isNewMode ? newTicketForm.sellerDocument : ticketDraft.sellerDocument}
+                                        onChange={(e) => isNewMode
+                                            ? setNewTicketForm((p) => ({ ...p, sellerDocument: e.target.value }))
+                                            : setTicketDraft((p) => ({ ...p, sellerDocument: e.target.value }))}
                                     />
                                 </Field>
 
-                                {!isNewMode && (
-                                    <Field label="Primio / predao">
-                                        <select
-                                            className="ui-input lg"
-                                            value={inspectionWorkerId}
-                                            onChange={(e) => setInspectionWorkerId(e.target.value)}
-                                        >
-                                            {inspectionWorkers.length === 0 && <option value="">Nema definisanih kontrolora</option>}
-                                            {inspectionWorkers.map((worker) => (
-                                                <option key={worker.id} value={worker.id}>{worker.name} ({worker.code})</option>
-                                            ))}
-                                        </select>
-                                    </Field>
-                                )}
                                 {isNewMode && (
-                                    <Field label="Najava (opciono)">
+                                    <Field label="Najava (opciono)" span="all">
                                         <div className="ui-input-group">
                                             <input
                                                 className="ui-input lg"
@@ -1321,89 +1549,9 @@ export default function GatePage() {
                                         </div>
                                     </Field>
                                 )}
-
-                                <Field label={`Narudžba (opciono) — ${isOutboundFlow ? 'prodaja' : 'nabavka'}`}>
-                                    <select
-                                        className="ui-input lg"
-                                        value={selectedContractId || ''}
-                                        disabled={contractLocked}
-                                        onChange={(e) => handleContractChange(e.target.value)}
-                                    >
-                                        <option value="">- Bez narudžbe -</option>
-                                        {contractOptions.map((c) => (
-                                            <option key={c.id} value={c.id}>{contractLabel(c)}</option>
-                                        ))}
-                                    </select>
-                                </Field>
-                                {selectedContract && contractItems.length > 1 && (
-                                    <Field label="Materijal sa narudžbe">
-                                        <select
-                                            className="ui-input lg"
-                                            value={currentMaterialId || ''}
-                                            disabled={contractLocked}
-                                            onChange={(e) => handleContractMaterialChange(e.target.value)}
-                                        >
-                                            <option value="">- Odaberi -</option>
-                                            {contractItems.map((i) => {
-                                                const rem = i.qtyKg !== null && i.qtyKg !== undefined
-                                                    ? ` — preostalo ${fmtKg(Math.max(0, Number(i.qtyKg) - Number(i.doneKg || 0)))}`
-                                                    : '';
-                                                return <option key={i.id} value={i.materialId}>{i.material?.code} - {i.material?.name}{rem}</option>;
-                                            })}
-                                        </select>
-                                    </Field>
-                                )}
                             </div>
                         </div>
                     </section>
-
-                    {/* ---------- Koraci vaganja ---------- */}
-                    {!isNewMode && activeTicket && (
-                        <section className="ui-card">
-                            <div className="ui-card-header">
-                                <div>
-                                    <div className="ui-card-title">Mjerenje</div>
-                                    <div className="ui-card-subtitle">
-                                        {isOutboundFlow ? 'Izlaz: prvo prazno vozilo, zatim puno' : 'Ulaz: prvo puno vozilo, zatim prazno'}
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="ui-card-body">
-                                <div className="gate-steps">
-                                    <WeighStep
-                                        index={1}
-                                        title={stepOneTitle}
-                                        valueKg={stepOneKg}
-                                        done={firstStepDone}
-                                        disabled={isTicketVoidOrCancelled}
-                                        onClick={handleFirstWeigh}
-                                        hint="Klikni za očitavanje vage"
-                                    />
-                                    <WeighStep
-                                        index={2}
-                                        title={stepTwoTitle}
-                                        valueKg={stepTwoKg}
-                                        done={secondStepDone}
-                                        disabled={!firstStepDone || isTicketVoidOrCancelled}
-                                        onClick={handleSecondWeigh}
-                                        hint={firstStepDone ? 'Klikni za očitavanje vage' : 'Čeka 1. mjerenje'}
-                                    />
-                                    <div className="gate-net">
-                                        <span className="gate-net-label">Neto</span>
-                                        <span className="gate-net-value">{fmtNum(activeTicket?.net)} <small>kg</small></span>
-                                        {Number(totalPackagingKg || 0) > 0 && (
-                                            <span className="gate-net-hint">odbitak ambalaže {fmtKg(totalPackagingKg)}</span>
-                                        )}
-                                    </div>
-                                </div>
-                                {isTareFallback && (
-                                    <Alert tone="warning" style={{ marginTop: 14 }}>
-                                        Live signal nije dostupan — korišten je zadnji poznati tara podatak sa vaganja.
-                                    </Alert>
-                                )}
-                            </div>
-                        </section>
-                    )}
 
                     {/* ---------- Ambalaža / korekcije ---------- */}
                     {!isNewMode && (
@@ -1469,75 +1617,49 @@ export default function GatePage() {
                             )}
                         </section>
                     )}
+                </div>
 
-                    {/* ---------- Akcije ---------- */}
-                    <div className="gate-actions">
+                {/* ---------- Desno: akcije + narudžba ---------- */}
+                <aside className="gate-side">
+                    <section className="ui-card gate-actions">
                         {isNewMode ? (
-                            <Button variant="success" size="xl" icon={Check} onClick={handleCreateTicket}>Kreiraj vaganje</Button>
+                            <>
+                                <Button variant="success" size="xl" block icon={Check} onClick={handleCreateTicket}>Kreiraj vaganje</Button>
+                                <p className="gate-actions-hint">Izaberi materijal i upiši tablice, pa kreiraj. Zatim očitaj vagu.</p>
+                            </>
                         ) : (
                             <>
-                                {canGateCancel && (
-                                    <Button variant="warning" size="lg" icon={Ban} onClick={handleGateCancelTicket}>Otkaži vaganje</Button>
-                                )}
-                                {canGateVoid && (
-                                    <Button variant="danger-soft" size="lg" icon={RotateCcw} onClick={handleGateVoidTicket}>Storno (knjiženje)</Button>
+                                <Button
+                                    variant="success"
+                                    size="xl"
+                                    block
+                                    icon={Printer}
+                                    disabled={!secondStepDone || isTicketVoidOrCancelled || closeSubmitting}
+                                    onClick={handleOpenComplete}
+                                >
+                                    {isTicketClosed ? 'Štampaj ponovo' : 'Zatvori i štampaj'}
+                                </Button>
+                                {!secondStepDone && !isTicketClosed && !isTicketVoidOrCancelled && (
+                                    <p className="gate-actions-hint">Dostupno poslije 2. mjerenja</p>
                                 )}
                                 <Button
                                     variant="secondary"
                                     size="lg"
+                                    block
                                     icon={Save}
                                     disabled={isTicketClosed || isTicketVoidOrCancelled}
                                     onClick={handleSaveTicketDetails}
                                 >
                                     Sačuvaj izmjene
                                 </Button>
-                                <Button
-                                    variant="success"
-                                    size="xl"
-                                    icon={Printer}
-                                    disabled={!secondStepDone || isTicketVoidOrCancelled || closeSubmitting}
-                                    onClick={handleOpenComplete}
-                                >
-                                    Zatvori i vagarski list
-                                </Button>
+                                {canGateCancel && (
+                                    <Button variant="ghost" size="lg" block icon={Ban} className="gate-danger-text" onClick={handleGateCancelTicket}>Otkaži vaganje</Button>
+                                )}
+                                {canGateVoid && (
+                                    <Button variant="danger-soft" size="lg" block icon={RotateCcw} onClick={handleGateVoidTicket}>Storno (knjiženje)</Button>
+                                )}
                             </>
                         )}
-                    </div>
-                </div>
-
-                {/* ---------- Desno: vaga + narudžba ---------- */}
-                <div className="stack gate-side">
-                    <section className="ui-card gate-scale" data-tone={signalTone}>
-                        <div className="row-between" style={{ padding: '14px 18px 0' }}>
-                            <span className="ui-card-title">Vaga</span>
-                            <Badge tone={signalTone} dot>{scaleSignal.message}</Badge>
-                        </div>
-                        <div className="gate-scale-readout" aria-live="polite">{weightText}</div>
-                        <div style={{ padding: '0 18px 18px' }}>
-                            <div className="ui-input-group">
-                                <input
-                                    type="number"
-                                    className="ui-input lg font-mono"
-                                    value={liveWeight}
-                                    aria-label="Težina (ručni unos)"
-                                    onChange={(event) => {
-                                        setManualWeightOverride(true);
-                                        setLiveWeight(Number(event.target.value || 0));
-                                    }}
-                                />
-                                <Button
-                                    variant={manualWeightOverride ? 'warning' : 'secondary'}
-                                    size="lg"
-                                    icon={manualWeightOverride ? Pencil : Wifi}
-                                    onClick={() => setManualWeightOverride((prev) => !prev)}
-                                >
-                                    {manualWeightOverride ? 'Ručno' : 'Signal'}
-                                </Button>
-                            </div>
-                            <div className="ui-hint" style={{ marginTop: 6 }}>
-                                {manualWeightOverride ? 'Ručna korekcija je aktivna — klikni „Ručno” za povratak na signal.' : 'Ručni unos je uvijek dostupan za korekcije.'}
-                            </div>
-                        </div>
                     </section>
 
                     {selectedContract ? (
@@ -1548,14 +1670,14 @@ export default function GatePage() {
                         />
                     ) : (
                         <section className="ui-card gate-no-order">
-                            <EmptyState
-                                icon={ClipboardList}
-                                title="Bez narudžbe"
-                                text={`Odaberi narudžbu (${isOutboundFlow ? 'prodaja' : 'nabavka'}) da pratiš koliko je ostalo ${isOutboundFlow ? 'za isporuku' : 'za prijem'}.`}
-                            />
+                            <ClipboardList size={20} aria-hidden="true" />
+                            <div>
+                                <b>Bez narudžbe</b>
+                                <span>Odaberi narudžbu ({isOutboundFlow ? 'prodaja' : 'nabavka'}) da vidiš koliko je ostalo {isOutboundFlow ? 'za isporuku' : 'za prijem'}.</span>
+                            </div>
                         </section>
                     )}
-                </div>
+                </aside>
             </div>
 
             <datalist id="gate-known-plates">
@@ -1563,6 +1685,12 @@ export default function GatePage() {
             </datalist>
             <datalist id="gate-known-drivers">
                 {knownDrivers.map((driver) => <option key={driver} value={driver} />)}
+            </datalist>
+            <datalist id="gate-known-carriers">
+                {history.carriers.map((carrier) => <option key={carrier} value={carrier} />)}
+            </datalist>
+            <datalist id="gate-known-documents">
+                {history.documents.map((doc) => <option key={doc} value={doc} />)}
             </datalist>
             <datalist id="gate-supplier-options">
                 {supplierLookupOptions.map((option) => <option key={option.id} value={option.label} />)}
@@ -1606,7 +1734,7 @@ export default function GatePage() {
                                         {ticket.supplier?.name || '-'} · {ticket.driver || '-'} · {ticket.plate || '-'}
                                         {orderCode ? ` · Narudžba: ${orderCode}` : ''}
                                     </span>
-                                    <span className="gate-list-meta">{ticket.material?.code || '-'} · {ticket.material?.name || '-'}</span>
+                                    <span className="gate-list-meta">{materialLabel(ticket.material)}</span>
                                 </span>
                                 <span className="gate-list-weights">
                                     <span>Tara <b>{fmtNum(ticket.tare)}</b></span>
@@ -1625,7 +1753,7 @@ export default function GatePage() {
                 <div className="stack" style={{ gap: 14 }}>
                     <div className="gate-close-summary">
                         <div><span className="muted">Komitent</span><b>{activeTicket?.supplier?.name || '-'}</b></div>
-                        <div><span className="muted">Materijal</span><b>{activeTicket?.material?.code || '-'} · {activeTicket?.material?.name || ''}</b></div>
+                        <div><span className="muted">Materijal</span><b>{materialLabel(activeTicket?.material)}</b></div>
                         <div><span className="muted">Neto</span><b className="gate-close-net">{fmtKg(activeTicket?.net)}</b></div>
                     </div>
                     {activeTicket?.contractId && (
@@ -1634,8 +1762,11 @@ export default function GatePage() {
                             {activeTicket.type === 'OUT' ? ' skinuta sa isporuke' : ' evidentirana kao primljena'}.
                         </Alert>
                     )}
-                    <Field label="Vozač za štampu (opciono)">
-                        <input className="ui-input" list="gate-known-drivers" value={closeDriverName} onChange={(e) => setCloseDriverName(e.target.value)} />
+                    <Field label="Vozač">
+                        <input className="ui-input" list="gate-known-drivers" value={closeDriverName} onChange={(e) => { const next = withDriverHistory({ sellerDocument: closeDocument }, e.target.value); setCloseDriverName(e.target.value); setCloseDocument(next.sellerDocument); }} />
+                    </Field>
+                    <Field label="Lični dokument">
+                        <input className="ui-input font-code" list="gate-known-documents" value={closeDocument} onChange={(e) => setCloseDocument(e.target.value)} />
                     </Field>
                     {activeTicket?.type !== 'OUT' && (
                         <Field label="LOT dodjela (skladište)">
@@ -1650,7 +1781,7 @@ export default function GatePage() {
                         <Field label="Materijal za sljedeće OUT vaganje">
                             <select className="ui-input" value={nextOutboundMaterialId} onChange={(e) => setNextOutboundMaterialId(e.target.value)}>
                                 <option value="">- Materijal -</option>
-                                {materials.map((m) => <option key={m.id} value={m.id}>{m.code} - {m.name}</option>)}
+                                {materials.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
                             </select>
                         </Field>
                     )}
@@ -1778,80 +1909,115 @@ export default function GatePage() {
             </Modal>
 
             <style>{`
-                .gate-grid {
-                    display: grid;
-                    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
-                    gap: 16px;
-                    align-items: start;
-                }
-                .gate-side { position: sticky; top: 0; }
+                .gate-title { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+                .gate-title .font-code { font-size: .82em; }
+                .gate-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 20px; align-items: start; }
+                .gate-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+                .gate-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 20px; }
+                .gate-main > .ui-card, .gate-side > .ui-card { border-radius: 18px; }
+                .gate-h2 { font-size: 17px; }
                 .gate-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-                .gate-picker-btn {
-                    height: 46px; display: flex; align-items: center; gap: 8px; text-align: left;
-                    font-size: 15px; cursor: pointer; overflow: hidden; white-space: nowrap;
-                }
-                .gate-picker-btn svg { color: var(--primary); flex-shrink: 0; }
-                .gate-picker-btn span { overflow: hidden; text-overflow: ellipsis; }
-                .gate-type-toggle {
-                    display: inline-flex; padding: 3px; gap: 3px; border-radius: 12px; background: var(--surface-3);
-                }
-                .gate-type-toggle button {
-                    display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 18px;
-                    border: none; border-radius: 9px; background: transparent; font-weight: 700; font-size: 14px; color: var(--text-2);
-                }
-                .gate-type-toggle button[aria-checked='true'][data-type='IN'] { background: var(--primary); color: #fff; box-shadow: var(--shadow-sm); }
-                .gate-type-toggle button[aria-checked='true'][data-type='OUT'] { background: #e8743b; color: #fff; box-shadow: var(--shadow-sm); }
-                .gate-type-toggle button:hover:not(:disabled)[aria-checked='false'] { background: rgba(255,255,255,.7); }
 
+                .gate-scale { background: #0f1e3d; color: #fff; border-radius: 20px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+                .gate-scale-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+                .gate-scale-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+                .gate-scale-label { font-size: 14px; color: #c7d2e5; }
+                .gate-signal { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(34, 197, 94, .16); color: #86efac; }
+                .gate-signal > span { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+                .gate-signal[data-tone='warning'] { background: rgba(245, 185, 66, .16); color: #fcd34d; }
+                .gate-signal[data-tone='warning'] > span { background: #f5b942; }
                 .gate-scale-readout {
-                    padding: 18px 18px 14px;
-                    font-size: 56px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;
-                    font-variant-numeric: tabular-nums; color: var(--text);
-                    text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                    font-family: var(--font-code); font-size: clamp(48px, 7vw, 92px); font-weight: 700; line-height: 1.05;
+                    letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                 }
-                .gate-scale { border-top: 3px solid var(--success); }
-                .gate-scale[data-tone='warning'] { border-top-color: var(--warning); }
+                .gate-scale-manual { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+                .gate-manual-field {
+                    display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border-radius: 12px;
+                    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); flex: 0 1 240px;
+                }
+                .gate-manual-field:focus-within { border-color: #93c5fd; }
+                .gate-manual-field span { font-size: 13px; color: #c7d2e5; }
+                .gate-manual-field input {
+                    flex: 1; min-width: 0; height: 44px; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+                    background: transparent !important; color: #fff !important; font: 600 16px var(--font-code);
+                }
+                .gate-manual-btn {
+                    display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 12px;
+                    border: 1px solid rgba(255, 255, 255, .22); background: transparent; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer;
+                    transition: background .2s;
+                }
+                .gate-manual-btn:hover { background: rgba(255, 255, 255, .08); }
+                .gate-manual-btn[data-active='true'] { background: #f5b942; border-color: #f5b942; color: #3b2a00; }
+                .gate-manual-btn:focus-visible, .gate-type-toggle button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+                .gate-scale-hint { font-size: 13px; color: #c7d2e5; }
+                .gate-type-toggle { display: inline-flex; padding: 4px; gap: 4px; border-radius: 14px; background: rgba(255, 255, 255, .08); }
+                .gate-type-toggle button {
+                    display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: none; border-radius: 10px;
+                    background: transparent; font-weight: 700; font-size: 15px; color: #c7d2e5; cursor: pointer; transition: background .2s, color .2s;
+                }
+                .gate-type-toggle button[aria-checked='true'][data-type='IN'] { background: var(--primary); color: #fff; }
+                .gate-type-toggle button[aria-checked='true'][data-type='OUT'] { background: #c2410c; color: #fff; }
+                .gate-type-toggle button[aria-checked='false']:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+                .gate-dir { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .04em; }
+                .gate-dir[data-type='OUT'] { background: #c2410c; }
 
                 .gate-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
                 .gate-step {
-                    display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 16px;
-                    border-radius: var(--radius-lg); border: 1px solid var(--primary-200); background: var(--primary-50);
-                    min-height: 108px;
+                    display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px; min-height: 120px;
+                    border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer;
+                    font-family: inherit; transition: background .2s, box-shadow .2s, transform .1s;
                 }
-                .gate-step:hover:not(:disabled) { background: var(--primary-100); border-color: var(--primary); }
-                .gate-step:disabled { opacity: 1; }
-                .gate-step[data-state='done'] { background: var(--success-50); border-color: #bfe9da; cursor: default; }
-                .gate-step[data-state='locked'] { background: var(--surface-2); border-color: var(--border); }
-                .gate-step-num {
-                    width: 30px; height: 30px; border-radius: 999px; flex-shrink: 0; display: grid; place-items: center;
-                    background: var(--primary); color: #fff; font-weight: 700; font-size: 14px;
+                .gate-step:disabled { cursor: default; opacity: 1; }
+                .gate-step:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+                .gate-step-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+                .gate-step-value { font-family: var(--font-code); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+                .gate-step-value small, .gate-net-value small { font-family: var(--font-family); font-size: 14px; font-weight: 500; color: var(--text-3); }
+                .gate-step-cta { font-size: 22px; font-weight: 700; }
+                .gate-step-hint { font-size: 13px; color: var(--text-3); }
+                .gate-step[data-state='done'] { background: #ecfdf3; border-color: #bbf7d0; }
+                .gate-step[data-state='done'] .gate-step-title, .gate-step[data-state='done'] .gate-step-hint { color: #166534; }
+                .gate-step[data-state='done']:hover:not(:disabled) { background: #dcfce7; }
+                .gate-step[data-state='ready'] { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(29, 78, 216, .25); }
+                .gate-step[data-state='ready'] .gate-step-title, .gate-step[data-state='ready'] .gate-step-hint { color: #dbe6fe; }
+                .gate-step[data-state='ready']:hover { background: var(--primary-hover); }
+                .gate-step[data-state='ready']:active { transform: scale(.98); }
+                .gate-step[data-state='locked'] { border-style: dashed; color: var(--text-3); }
+                .gate-net { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 14px; background: var(--surface-2); border: 1px dashed var(--border-strong); }
+                .gate-net[data-ready='true'] { background: var(--surface); border: 2px solid var(--success); }
+                .gate-net-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+                .gate-net[data-ready='true'] .gate-net-label { color: var(--success-ink); }
+                .gate-net-value { font-family: var(--font-code); font-size: 30px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+                .gate-net[data-ready='false'] .gate-net-value { color: var(--text-3); }
+                .gate-net-hint { font-size: 13px; color: var(--text-3); }
+
+                .gate-material-btn {
+                    width: 100%; display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 8px 16px 8px 8px; border-radius: 14px;
+                    border: 1px solid var(--border-strong); background: var(--surface); text-align: left; cursor: pointer; font-family: inherit;
+                    transition: border-color .2s, box-shadow .2s;
                 }
-                .gate-step[data-state='done'] .gate-step-num { background: var(--success); }
-                .gate-step[data-state='locked'] .gate-step-num { background: var(--border-strong); }
-                .gate-step-body { display: grid; gap: 2px; min-width: 0; }
-                .gate-step-title { font-weight: 600; font-size: 13px; color: var(--text-2); }
-                .gate-step-value { font-size: 24px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-                .gate-step-value small, .gate-net-value small { font-size: 13px; font-weight: 500; color: var(--text-3); }
-                .gate-step-hint { font-size: 11.5px; color: var(--text-3); }
-                .gate-step[data-state='ready'] .gate-step-hint { color: var(--primary-ink); }
-                .gate-net {
-                    display: grid; align-content: center; gap: 2px; padding: 16px; border-radius: var(--radius-lg);
-                    background: var(--surface); border: 2px solid var(--success); text-align: right;
-                }
-                .gate-net-label { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--success-ink); }
-                .gate-net-value { font-size: 32px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-                .gate-net-hint { font-size: 11.5px; color: var(--text-3); }
+                .gate-material-btn:hover:not(:disabled) { border-color: var(--primary); box-shadow: var(--ring); }
+                .gate-material-btn:disabled { cursor: default; background: var(--surface-2); }
+                .gate-material-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+                .gate-material-art { width: 50px; height: 50px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+                .gate-material-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+                .gate-material-text b { font-size: 17px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .gate-material-text span { font-size: 13px; color: var(--text-3); }
+                .gate-material-change { font-size: 14px; font-weight: 600; color: var(--primary); flex-shrink: 0; }
 
                 .gate-collapse {
                     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-                    padding: 14px 18px; border: none; background: transparent; text-align: left; border-radius: var(--radius-lg);
+                    min-height: 56px; padding: 14px 18px; border: none; background: transparent; text-align: left; border-radius: 18px; cursor: pointer;
                 }
                 .gate-collapse:hover:not(:disabled) { background: var(--surface-2); }
                 .gate-pkg-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 8px; }
-                .gate-actions {
-                    display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; align-items: center;
-                    padding: 14px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border);
-                }
+
+                .gate-actions { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+                .gate-actions .ui-btn.xl { height: 60px; font-size: 17px; }
+                .gate-actions-hint { margin: -2px 0 2px; text-align: center; font-size: 13px; color: var(--text-3); }
+                .gate-actions .gate-danger-text { color: var(--danger-ink); }
+                .gate-no-order { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; color: var(--text-3); }
+                .gate-no-order div { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+                .gate-no-order b { font-size: 14px; color: var(--text); }
 
                 .gate-order-line { padding: 10px 12px; border-radius: var(--radius); margin: 0 -12px; }
                 .gate-order-line.is-active { background: var(--primary-50); }
@@ -1880,15 +2046,13 @@ export default function GatePage() {
 
                 @media (max-width: 1200px) {
                     .gate-grid { grid-template-columns: minmax(0, 1fr); }
-                    .gate-side { position: static; order: -1; }
-                    .gate-no-order { display: none; }
+                    .gate-side { position: static; }
                 }
                 @media (max-width: 720px) {
                     .gate-form { grid-template-columns: minmax(0, 1fr); }
                     .gate-steps { grid-template-columns: minmax(0, 1fr); }
-                    .gate-scale-readout { font-size: 44px; }
+                    .gate-scale { padding: 18px; }
                     .gate-close-summary { grid-template-columns: minmax(0, 1fr); }
-                    .gate-actions > * { flex: 1 1 100%; }
                 }
             `}</style>
         </div>

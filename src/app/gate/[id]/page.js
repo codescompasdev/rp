@@ -53,6 +53,7 @@ export default function WeighTicketDetailPage() {
         ['Zadnja izmjena', fmtDateTime(ticket.updatedAt)],
         ['Tablice', <span key="p" className="font-code" style={{ fontSize: 15 }}>{ticket.plate || '—'}</span>],
         [ticket.type === 'POS_OUT' ? 'Kupac' : ticket.type === 'POS' ? 'Prodavac' : 'Vozač', ticket.driver || '—'],
+        ['Prevoznik', ticket.carrier || '—'],
         ['Komitent', ticket.supplier?.name || '—'],
         ['Materijal', ticket.material ? `${ticket.material.code} · ${ticket.material.name}` : '—'],
         ['Narudžba', ticket.contract?.code || '—'],

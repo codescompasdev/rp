@@ -28,6 +28,7 @@ model User {
   id           String    @id @default(cuid())
   email        String    @unique
   passwordHash String
+  pinHash      String?   @unique // HMAC PIN-a za brzu prijavu (4-6 cifara)
   name         String
   role         String    @default("operator") // admin = access all companies, manager/operator = company-scoped
   companyId    String?
@@ -89,6 +90,7 @@ model Material {
   margin       Decimal?          @db.Decimal(8, 2)
   buyPrice     Decimal?          @db.Decimal(14, 4)
   chemicalData Json?
+  archived     Boolean           @default(false) // obrisan iz kataloga, ali ima historiju
   createdAt    DateTime          @default(now())
   updatedAt    DateTime         @updatedAt
   variants     MaterialVariant[]
@@ -225,6 +227,7 @@ model WeighTicket {
   date       DateTime
   plate      String
   driver     String?
+  carrier    String?   // prevoznik (firma koja vozi)
   packagingDetails Json?
   supplierId String?
   supplier   Supplier? @relation(fields: [supplierId], references: [id])

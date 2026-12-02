@@ -112,8 +112,8 @@ export default function ProductionPage() {
                                 <td className="font-mono" style={{ fontWeight: 600 }}>{w.code || w.id}</td>
                                 <td>{w.material?.code || '-'}</td>
                                 <td>{w.machine}</td>
-                                <td className="font-mono" style={{ textAlign: 'right' }}>{Number(w.inputKg || 0).toLocaleString()}</td>
-                                <td className="font-mono" style={{ textAlign: 'right' }}>{Number(w.outputKg || 0).toLocaleString()}</td>
+                                <td className="font-mono" style={{ textAlign: 'right' }}>{Number(w.inputKg || 0).toLocaleString('de-DE')}</td>
+                                <td className="font-mono" style={{ textAlign: 'right' }}>{Number(w.outputKg || 0).toLocaleString('de-DE')}</td>
                                 <td className="font-mono" style={{ textAlign: 'right', fontWeight: 700, color: Number(w.yield || 0) >= 95 ? 'var(--success-color)' : 'var(--warning-color)' }}>{Number(w.yield || 0)}%</td>
                                 <td><span style={{ padding: '2px 6px', fontSize: '11px', fontWeight: 700, background: w.status === 'Završen' ? '#dcfce7' : w.status === 'U Toku' ? '#dbeafe' : '#f1f5f9', color: w.status === 'Završen' ? '#15803d' : w.status === 'U Toku' ? '#1d4ed8' : '#64748b' }}>{w.status}</span></td>
                             </tr>

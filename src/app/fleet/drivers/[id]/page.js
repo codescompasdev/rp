@@ -54,7 +54,7 @@ export default function DriverDetailsPage() {
     };
 
     const historyColumns = [
-        { header: 'Date', accessor: 'date', render: row => new Date(row.date).toLocaleDateString() },
+        { header: 'Date', accessor: 'date', render: row => new Date(row.date).toLocaleDateString('de-DE') },
         { header: 'Action', accessor: 'action' }, // Start shift, End shift, Route
         { header: 'Details', accessor: 'details' },
         { header: t('Vehicle'), accessor: 'vehicleId' }

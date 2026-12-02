@@ -9,16 +9,16 @@ export default function CashPage() {
                 {financialSummary.cashRegisters.map(cr => (
                     <div key={cr.location} className="scada-panel" style={{ padding: '16px' }}>
                         <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>BLAGAJNA: {cr.location}</div>
-                        <div className="font-mono" style={{ fontSize: '24px', fontWeight: 700, color: 'var(--success-color)', marginTop: '4px' }}>{cr.balance.toLocaleString()} BAM</div>
+                        <div className="font-mono" style={{ fontSize: '24px', fontWeight: 700, color: 'var(--success-color)', marginTop: '4px' }}>{cr.balance.toLocaleString('de-DE')} BAM</div>
                         <div style={{ marginTop: '8px', height: '6px', background: '#e2e8f0' }}><div style={{ height: '100%', width: `${(cr.balance / cr.limit) * 100}%`, background: cr.balance / cr.limit > 0.8 ? '#f59e0b' : '#10b981' }}></div></div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px' }}>Limit: <span className="font-mono">{cr.limit.toLocaleString()} BAM</span></div>
+                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px' }}>Limit: <span className="font-mono">{cr.limit.toLocaleString('de-DE')} BAM</span></div>
                     </div>
                 ))}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="scada-panel" style={{ padding: '16px' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700 }}>BILANS BANKE</div>
-                    <div className="font-mono" style={{ fontSize: '24px', fontWeight: 700, color: 'var(--success-color)', marginTop: '4px' }}>{financialSummary.bankBalance.toLocaleString()} BAM</div>
+                    <div className="font-mono" style={{ fontSize: '24px', fontWeight: 700, color: 'var(--success-color)', marginTop: '4px' }}>{financialSummary.bankBalance.toLocaleString('de-DE')} BAM</div>
                 </div>
                 <div className="scada-panel" style={{ padding: '16px', borderLeft: '3px solid var(--warning-color)' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700 }}>CASH FORECAST (30 DANA)</div>

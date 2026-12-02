@@ -1,39 +1,31 @@
+import { randomUUID } from 'node:crypto';
+
 function toNumber(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
 
-export async function ensureStock(tx, materialId, companyId = null, materialVariantId = null, zone = 'DEFAULT') {
-  const existing = await tx.inventoryStock.findFirst({
-    where: {
-      materialId,
-      materialVariantId: materialVariantId || null,
-      zone,
-      companyId,
-    },
-  });
-  if (existing) return existing;
-  return tx.inventoryStock.create({
-    data: {
-      materialId,
-      materialVariantId: materialVariantId || null,
-      zone,
-      stockKg: 0,
-      avgBuyPrice: 0,
-      companyId,
-    },
-  });
+// Stanje se vodi po materijalu + lokaciji + zoni (bez podmaterijala). Stari redovi po podmaterijalima
+// se i dalje sabiraju dok ih migracija ne spoji. FOR UPDATE: dva vaganja istog materijala u isto vrijeme
+// čekaju jedno na drugo umjesto da prepišu stanje.
+async function lockStockRows(tx, materialId, companyId, zone) {
+  if (tx.$queryRaw) {
+    await tx.$queryRaw`SELECT "id" FROM "InventoryStock" WHERE "materialId" = ${materialId} AND "companyId" IS NOT DISTINCT FROM ${companyId} AND "zone" = ${zone} FOR UPDATE`;
+  }
+  return tx.inventoryStock.findMany({ where: { materialId, companyId, zone }, orderBy: { id: 'asc' } });
 }
 
-async function nextTransactionCode(tx, prefix) {
-  const count = await tx.inventoryTransaction.count();
-  return `${prefix}-${String(count + 1).padStart(6, '0')}`;
+async function mainStockRow(tx, rows, materialId, companyId, zone) {
+  const existing = rows.find((row) => !row.materialVariantId) || rows[0];
+  if (existing) return existing;
+  return tx.inventoryStock.create({
+    data: { materialId, materialVariantId: null, zone, stockKg: 0, avgBuyPrice: 0, companyId },
+  });
 }
 
 export async function createMovement(tx, {
   prefix,
   materialId,
-  materialVariantId = null,
   stockId,
   type,
   quantityKg,
@@ -44,12 +36,13 @@ export async function createMovement(tx, {
   createdBy = null,
   companyId = null,
 }) {
-  const code = await nextTransactionCode(tx, prefix);
+  // count()+1 je davao isti kod kad dva računara knjiže u isto vrijeme → cijelo knjiženje padne
+  const code = `${prefix}-${Date.now().toString(36).toUpperCase()}${randomUUID().slice(0, 4).toUpperCase()}`;
   return tx.inventoryTransaction.create({
     data: {
       code,
       materialId,
-      materialVariantId: materialVariantId || null,
+      materialVariantId: null,
       stockId,
       type,
       quantityKg: toNumber(quantityKg, 0),
@@ -65,7 +58,6 @@ export async function createMovement(tx, {
 
 export async function applyInbound(tx, {
   materialId,
-  materialVariantId = null,
   quantityKg,
   unitPrice = 0,
   note = null,
@@ -78,27 +70,24 @@ export async function applyInbound(tx, {
 }) {
   const qty = toNumber(quantityKg, 0);
   if (qty <= 0) throw new Error('Invalid inbound quantity');
-  const stock = await ensureStock(tx, materialId, companyId, materialVariantId, zone);
+  const rows = await lockStockRows(tx, materialId, companyId, zone);
+  const stock = await mainStockRow(tx, rows, materialId, companyId, zone);
   const previousStock = toNumber(stock.stockKg, 0);
   const previousAvg = toNumber(stock.avgBuyPrice, 0);
   const price = toNumber(unitPrice, 0);
   const nextStock = previousStock + qty;
-  const nextAvg = nextStock > 0
+  const nextAvg = nextStock > 0 && previousStock >= 0
     ? (((previousStock * previousAvg) + (qty * price)) / nextStock)
-    : previousAvg;
+    : price || previousAvg;
 
   await tx.inventoryStock.update({
     where: { id: stock.id },
-    data: {
-      stockKg: nextStock,
-      avgBuyPrice: nextAvg,
-    },
+    data: { stockKg: nextStock, avgBuyPrice: nextAvg },
   });
 
   await createMovement(tx, {
     prefix: movementPrefix,
     materialId,
-    materialVariantId,
     stockId: stock.id,
     type: movementType,
     quantityKg: qty,
@@ -110,12 +99,12 @@ export async function applyInbound(tx, {
     companyId,
   });
 
-  return { stockId: stock.id, nextStock, avgBuyPrice: nextAvg };
+  const totalStock = rows.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0) + qty;
+  return { stockId: stock.id, nextStock: totalStock, avgBuyPrice: nextAvg };
 }
 
 export async function applyOutbound(tx, {
   materialId,
-  materialVariantId = null,
   quantityKg,
   unitPrice = 0,
   note = null,
@@ -128,24 +117,31 @@ export async function applyOutbound(tx, {
 }) {
   const qty = toNumber(quantityKg, 0);
   if (qty <= 0) throw new Error('Invalid outbound quantity');
-  const stock = await ensureStock(tx, materialId, companyId, materialVariantId, zone);
-  const currentStock = toNumber(stock.stockKg, 0);
-  if (qty > currentStock) {
+  const rows = await lockStockRows(tx, materialId, companyId, zone);
+  const stock = await mainStockRow(tx, rows, materialId, companyId, zone);
+  const ordered = [stock, ...rows.filter((row) => row.id !== stock.id)];
+  const totalStock = ordered.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
+  if (qty > totalStock + 0.0001) {
     throw new Error('Insufficient stock');
   }
 
-  await tx.inventoryStock.update({
-    where: { id: stock.id },
-    data: {
-      stockKg: currentStock - qty,
-    },
-  });
+  let remaining = qty;
+  for (const row of ordered) {
+    if (remaining <= 0) break;
+    const available = toNumber(row.stockKg, 0);
+    const take = Math.min(available, remaining);
+    if (take <= 0) continue;
+    await tx.inventoryStock.update({
+      where: { id: row.id },
+      data: { stockKg: available - take },
+    });
+    remaining -= take;
+  }
 
   const price = toNumber(unitPrice, 0);
   await createMovement(tx, {
     prefix: movementPrefix,
     materialId,
-    materialVariantId,
     stockId: stock.id,
     type: movementType,
     quantityKg: qty,
@@ -157,14 +153,12 @@ export async function applyOutbound(tx, {
     companyId,
   });
 
-  return { stockId: stock.id, nextStock: currentStock - qty };
+  return { stockId: stock.id, nextStock: Math.max(0, totalStock - qty) };
 }
 
 export async function applyConversion(tx, {
   inputMaterialId,
-  inputMaterialVariantId = null,
   outputMaterialId,
-  outputMaterialVariantId = null,
   inputQtyKg,
   outputQtyKg,
   companyId = null,
@@ -176,7 +170,6 @@ export async function applyConversion(tx, {
   const conversionNote = note || `Conversion ${inputQtyKg}kg -> ${outputQtyKg}kg`;
   await applyOutbound(tx, {
     materialId: inputMaterialId,
-    materialVariantId: inputMaterialVariantId,
     quantityKg: inputQtyKg,
     unitPrice: 0,
     note: `${conversionNote} (consume input)`,
@@ -189,7 +182,6 @@ export async function applyConversion(tx, {
   });
   await applyInbound(tx, {
     materialId: outputMaterialId,
-    materialVariantId: outputMaterialVariantId,
     quantityKg: outputQtyKg,
     unitPrice: 0,
     note: `${conversionNote} (produce output)`,
@@ -204,7 +196,6 @@ export async function applyConversion(tx, {
 
 export async function applySortingSplit(tx, {
   inputMaterialId,
-  inputMaterialVariantId = null,
   inputQtyKg,
   outputs = [],
   companyId = null,
@@ -223,7 +214,6 @@ export async function applySortingSplit(tx, {
 
   const normalizedOutputs = outputs.map((item) => ({
     materialId: String(item?.materialId || '').trim(),
-    materialVariantId: item?.materialVariantId ? String(item.materialVariantId).trim() : null,
     quantityKg: toNumber(item?.quantityKg, 0),
   }));
 
@@ -240,7 +230,6 @@ export async function applySortingSplit(tx, {
 
   await applyOutbound(tx, {
     materialId: inputMaterialId,
-    materialVariantId: inputMaterialVariantId,
     quantityKg: inputQty,
     unitPrice: 0,
     note: `${sortingNote} (consume input)`,
@@ -255,7 +244,6 @@ export async function applySortingSplit(tx, {
   for (const output of normalizedOutputs) {
     await applyInbound(tx, {
       materialId: output.materialId,
-      materialVariantId: output.materialVariantId,
       quantityKg: output.quantityKg,
       unitPrice: 0,
       note: `${sortingNote} (output)`,

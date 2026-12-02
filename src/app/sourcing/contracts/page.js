@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, ClipboardList, Eye, Pencil, Plus, Undo2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, ClipboardList, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import PageHeader from '@/components/UI/PageHeader';
@@ -41,7 +41,7 @@ const EMPTY_FORM = {
     tolerance: 5,
     formula: 'LME',
     formulaValue: '',
-    paymentTerms: 'DAP',
+    paymentTerms: '',
     status: 'Aktivan',
     startDate: '',
     endDate: '',
@@ -287,7 +287,7 @@ export default function ContractsPage() {
             tolerance: c.tolerance !== null && c.tolerance !== undefined ? Number(c.tolerance) : 5,
             formula: type,
             formulaValue: value,
-            paymentTerms: c.paymentTerms || 'DAP',
+            paymentTerms: c.paymentTerms || '',
             status: c.status || 'Aktivan',
             startDate: c.startDate ? String(c.startDate).slice(0, 10) : '',
             endDate: c.endDate ? String(c.endDate).slice(0, 10) : '',
@@ -404,6 +404,18 @@ export default function ContractsPage() {
             if (transaction) setDetailTransactions((prev) => prev.map((x) => (x.id === transaction.id ? transaction : x)));
         } catch (error) {
             setDetailError(error?.response?.data?.error || 'Storno nije uspio.');
+        }
+    };
+
+    const handleDelete = async (c) => {
+        if (!window.confirm(`Obrisati narudžbu ${c.code}? Ovo se ne može poništiti. Vaganja ostaju, ali više nisu vezana za narudžbu.`)) return;
+        try {
+            await api.delete(`/sourcing/contracts/${c.id}`);
+            setContractsList((prev) => prev.filter((x) => x.id !== c.id));
+            if (detailContract?.id === c.id) setDetailContract(null);
+            setPageInfo(`Narudžba ${c.code} je obrisana.`);
+        } catch (error) {
+            window.alert(error?.response?.data?.error || 'Brisanje nije uspjelo.');
         }
     };
 
@@ -558,6 +570,7 @@ export default function ContractsPage() {
                                                 <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                                                     <Button variant="ghost" size="sm" icon={Eye} aria-label={`Detalji ${c.code}`} title="Detalji" onClick={() => openDetail(c)} />
                                                     <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${c.code}`} title="Uredi" onClick={() => handleOpenEdit(c)} />
+                                                    <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši ${c.code}`} title="Obriši" onClick={() => handleDelete(c)} />
                                                 </div>
                                             </td>
                                         </tr>
@@ -716,6 +729,7 @@ export default function ContractsPage() {
                         </div>
 
                         <div className="ui-modal-footer" style={{ marginTop: 0 }}>
+                            <Button variant="danger-soft" icon={Trash2} onClick={() => handleDelete(detailContract)}>Obriši</Button>
                             <Button variant="secondary" onClick={() => setDetailContract(null)}>Zatvori</Button>
                             <Button icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi narudžbu</Button>
                         </div>

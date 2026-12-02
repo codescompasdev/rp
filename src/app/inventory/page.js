@@ -1,260 +1,78 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    AlertTriangle,
-    ArrowDownWideNarrow,
-    ArrowUpNarrowWide,
     Boxes,
-    ChevronRight,
-    ChevronsDownUp,
-    ChevronsUpDown,
-    FilePlus2,
+    Download,
     FolderPlus,
-    Layers,
-    Package,
+    MapPin,
     PackageMinus,
     PackagePlus,
     Pencil,
     Plus,
     Trash2,
-    Wallet,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import api from '@/lib/api';
+import { getActiveCompanyId } from '@/lib/authStorage';
+import { fmtMoney, fmtNum, toNum } from '@/lib/format';
+import { displayCode, normalizeApiList } from '@/lib/materialsAdapter';
+import { revealIn } from '@/lib/motion';
 import Modal from '@/components/UI/Modal';
 import PageHeader from '@/components/UI/PageHeader';
-import Card from '@/components/UI/Card';
-import StatCard from '@/components/UI/StatCard';
+import MetalArt, { metalPalette } from '@/components/UI/MetalArt';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
 import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
-import { Badge } from '@/components/UI/Badge';
-import { fmtNum as fmtNumber } from '@/lib/format';
 
-const NUM_LOCALE = 'de-DE';
+const fold = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'dj');
+const tons = (kg) => `${fmtNum(toNum(kg) / 1000, 2)} t`;
+// unos sa zarezom ili tačkom: "0,40" i "0.40" su isto
+const parseInput = (value) => toNum(String(value ?? '').trim().replace(/\s/g, '').replace(',', '.'), NaN);
 
-function fmtKg(value) {
-    return Number(value || 0).toLocaleString(NUM_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+const emptyMaterialForm = { code: '', name: '', categoryId: '', newTypeMode: false, newType: '', baseUnit: 'KG', buyPrice: '', basePrice: '' };
+const ALL = '__all__';
+const STOCK_LABEL = { in: 'Na stanju', out: 'Nema na stanju', neg: 'Minus' };
+const stockState = (kg) => (toNum(kg) < -0.009 ? 'neg' : toNum(kg) > 0.009 ? 'in' : 'out');
+const fmtPrice = (value) => toNum(value).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const countLabel = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'materijal' : 'materijala'}`;
 
-function fmtTons(valueKg) {
-    return (Number(valueKg || 0) / 1000).toLocaleString(NUM_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function fmtMoney(value) {
-    return Number(value || 0).toLocaleString(NUM_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function toNumber(value, fallback = 0) {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-}
-
-function sortByKey(items, sortKey, sortDir) {
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...items].sort((a, b) => {
-        if (sortKey === 'stockKg') return (toNumber(a.stockKg) - toNumber(b.stockKg)) * dir;
-        return String(a.name || '').localeCompare(String(b.name || '')) * dir;
-    });
-}
-
-function buildTree(rows, taxonomyTree, sortKey, sortDir) {
-    const categories = new Map();
-
-    for (const cat of taxonomyTree || []) {
-        const categoryName = String(cat?.name || '').trim();
-        if (!categoryName) continue;
-        if (!categories.has(categoryName)) {
-            categories.set(categoryName, {
-                id: `cat:${categoryName}`,
-                name: categoryName,
-                stockKg: 0,
-                subcategories: new Map(),
-            });
-        }
-        const category = categories.get(categoryName);
-        for (const sub of cat?.subcategories || []) {
-            const subcategoryName = String(sub?.name || '').trim();
-            if (!subcategoryName) continue;
-            if (!category.subcategories.has(subcategoryName)) {
-                category.subcategories.set(subcategoryName, {
-                    id: `sub:${categoryName}:${subcategoryName}`,
-                    name: subcategoryName,
-                    categoryName,
-                    stockKg: 0,
-                    materials: new Map(),
-                });
-            }
-        }
-    }
-
-    for (const row of rows || []) {
-        const categoryName = String(row.category || 'Nedefinisano').trim() || 'Nedefinisano';
-        const subcategoryName = String(row.subcategory || 'Opste').trim() || 'Opste';
-        const materialId = String(row.materialId || `${row.code || ''}:${row.materialName || ''}`);
-        const variantId = String(row.variantId || `${materialId}:${row.variantName || 'Osnovni kvalitet'}`);
-        const stockKg = toNumber(row.stockKg, 0);
-
-        if (!categories.has(categoryName)) {
-            categories.set(categoryName, {
-                id: `cat:${categoryName}`,
-                name: categoryName,
-                stockKg: 0,
-                subcategories: new Map(),
-            });
-        }
-        const category = categories.get(categoryName);
-        category.stockKg += stockKg;
-
-        if (!category.subcategories.has(subcategoryName)) {
-            category.subcategories.set(subcategoryName, {
-                id: `sub:${categoryName}:${subcategoryName}`,
-                name: subcategoryName,
-                categoryName,
-                stockKg: 0,
-                materials: new Map(),
-            });
-        }
-        const subcategory = category.subcategories.get(subcategoryName);
-        subcategory.stockKg += stockKg;
-
-        if (!subcategory.materials.has(materialId)) {
-            subcategory.materials.set(materialId, {
-                id: materialId,
-                code: String(row.code || ''),
-                name: String(row.materialName || 'Materijal'),
-                stockKg: 0,
-                materialId: String(row.materialId || ''),
-                categoryName,
-                subcategoryName,
-                variants: [],
-            });
-        }
-        const material = subcategory.materials.get(materialId);
-        material.stockKg += stockKg;
-        material.variants.push({
-            id: variantId,
-            variantId: row.variantId || null,
-            materialId: String(row.materialId || ''),
-            materialCode: String(row.code || ''),
-            name: String(row.variantName || 'Osnovni kvalitet'),
-            stockKg,
-            avgBuyPrice: toNumber(row.avgBuyPrice, 0),
-            mktPrice: toNumber(row.mktPrice, 0),
-        });
-    }
-
-    const categoryRows = Array.from(categories.values()).map((category) => {
-        const subcategoryRows = Array.from(category.subcategories.values()).map((subcategory) => {
-            const materialRows = Array.from(subcategory.materials.values()).map((material) => ({
-                ...material,
-                variants: sortByKey(material.variants, sortKey, sortDir),
-            }));
-            return {
-                ...subcategory,
-                materials: sortByKey(materialRows, sortKey, sortDir),
-            };
-        });
-        return {
-            ...category,
-            subcategories: sortByKey(subcategoryRows, sortKey, sortDir),
-        };
-    });
-
-    return sortByKey(categoryRows, sortKey, sortDir);
-}
-
-function filterTree(tree, query) {
-    if (!query) return tree;
-
-    return tree
-        .map((category) => {
-            const categoryMatch = category.name.toLowerCase().includes(query);
-            if (categoryMatch) return category;
-
-            const subcategories = category.subcategories
-                .map((subcategory) => {
-                    const subcategoryMatch = subcategory.name.toLowerCase().includes(query);
-                    if (subcategoryMatch) return subcategory;
-
-                    const materials = subcategory.materials
-                        .map((material) => {
-                            const materialMatch = material.name.toLowerCase().includes(query) || material.code.toLowerCase().includes(query);
-                            if (materialMatch) return material;
-
-                            const variants = material.variants.filter((variant) => variant.name.toLowerCase().includes(query));
-                            if (variants.length) return { ...material, variants };
-                            return null;
-                        })
-                        .filter(Boolean);
-
-                    if (!materials.length) return null;
-                    return { ...subcategory, materials };
-                })
-                .filter(Boolean);
-
-            if (!subcategories.length) return null;
-            return { ...category, subcategories };
-        })
-        .filter(Boolean);
-}
-
-function modalTitle(mode, entity) {
-    const action = mode === 'create' ? 'Dodaj' : 'Uredi';
-    if (entity === 'category') return `${action} kategoriju`;
-    if (entity === 'subcategory') return `${action} podkategoriju`;
-    if (entity === 'material') return `${action} materijal`;
-    return `${action} podmaterijal`;
-}
-
-export default function InventoryPage() {
+export default function MaterialsPage() {
     const [rows, setRows] = useState([]);
-    const [taxonomyTree, setTaxonomyTree] = useState([]);
-    const [materialsMeta, setMaterialsMeta] = useState([]);
+    const [types, setTypes] = useState([]);
+    const [locationName, setLocationName] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [status, setStatus] = useState('');
+    const [status, setStatus] = useState({ tone: 'success', text: '' });
     const [search, setSearch] = useState('');
+    const [onlyInStock, setOnlyInStock] = useState(false);
     const [sortKey, setSortKey] = useState('name');
-    const [sortDir, setSortDir] = useState('asc');
-    const [expandedCategories, setExpandedCategories] = useState({});
-    const [expandedSubcategories, setExpandedSubcategories] = useState({});
-    const [expandedMaterials, setExpandedMaterials] = useState({});
-    const [modal, setModal] = useState({ open: false, entity: 'category', mode: 'create', context: null });
-    const [form, setForm] = useState({});
+    const [activeType, setActiveType] = useState(ALL);
+
+    const [detail, setDetail] = useState(null);
+    const [materialForm, setMaterialForm] = useState(null);
+    const [typeForm, setTypeForm] = useState(null);
+    const [stockForm, setStockForm] = useState(null);
     const [saving, setSaving] = useState(false);
-    const [stockModal, setStockModal] = useState({
-        open: false,
-        mode: 'in',
-        materialId: '',
-        materialLabel: '',
-        variantId: null,
-        quantity: '',
-        unitPrice: '',
-        note: '',
-        zone: 'DEFAULT',
-    });
-    const [stockSaving, setStockSaving] = useState(false);
+    const [formError, setFormError] = useState('');
+    const boardRef = useRef(null);
+
+    const say = (text, tone = 'success') => setStatus({ text, tone });
 
     const loadData = async () => {
         setLoading(true);
         setError('');
         try {
-            const [gridRes, taxonomyRes, materialsRes] = await Promise.all([
+            const [gridRes, typesRes] = await Promise.all([
                 api.get('/inventory/grid'),
                 api.get('/materials/taxonomy/tree'),
-                api.get('/materials'),
             ]);
-            setRows(gridRes?.data?.data || []);
-            setTaxonomyTree(taxonomyRes?.data?.data || []);
-            setMaterialsMeta(materialsRes?.data?.data || []);
+            setRows(normalizeApiList(gridRes));
+            setTypes(normalizeApiList(typesRes));
         } catch {
-            setError('Neuspješno učitavanje inventory podataka.');
-            setRows([]);
-            setTaxonomyTree([]);
-            setMaterialsMeta([]);
+            setError('Učitavanje materijala nije uspjelo. Osvježi stranicu.');
         } finally {
             setLoading(false);
         }
@@ -262,802 +80,486 @@ export default function InventoryPage() {
 
     useEffect(() => {
         loadData();
+        api.get('/locations')
+            .then((res) => {
+                const active = (res?.data?.data || []).find((row) => row.id === getActiveCompanyId());
+                setLocationName(active?.name || '');
+            })
+            .catch(() => setLocationName(''));
     }, []);
 
-    const taxonomyIndex = useMemo(() => {
-        const byCategoryName = new Map();
-        const byCategoryId = new Map();
-        for (const cat of taxonomyTree || []) {
-            byCategoryName.set(cat.name, cat);
-            byCategoryId.set(cat.id, cat);
+    // kolone: jedan tip materijala = jedna kolona (i prazni tipovi, da se vidi gdje dodati)
+    const columns = useMemo(() => {
+        const q = fold(search.trim());
+        const byType = new Map(types.map((t) => [t.name, { id: t.id, name: t.name, items: [] }]));
+        for (const row of rows) {
+            const name = row.category || 'Ostalo';
+            if (!byType.has(name)) byType.set(name, { id: row.categoryId || null, name, items: [] });
+            byType.get(name).items.push(row);
         }
-        return { byCategoryName, byCategoryId };
-    }, [taxonomyTree]);
+        const sorter = {
+            name: (a, b) => String(a.materialName).localeCompare(String(b.materialName), 'bs', { numeric: true }),
+            stock: (a, b) => toNum(b.stockKg) - toNum(a.stockKg),
+            code: (a, b) => String(displayCode(a.code) || '~').localeCompare(String(displayCode(b.code) || '~'), 'bs', { numeric: true }),
+        }[sortKey];
+        return [...byType.values()]
+            .map((col) => {
+                const typeMatch = q && fold(col.name).includes(q);
+                const items = col.items
+                    .filter((row) => !onlyInStock || Math.abs(toNum(row.stockKg)) > 0.009)
+                    .filter((row) => !q || typeMatch || fold(`${row.materialName} ${displayCode(row.code)}`).includes(q))
+                    .sort(sorter);
+                return { ...col, items, count: col.items.length, totalKg: items.reduce((sum, row) => sum + toNum(row.stockKg), 0) };
+            })
+            .filter((col) => !(q || onlyInStock) || col.items.length)
+            .filter((col) => activeType === ALL || col.name === activeType)
+            // tip sa najviše materijala prvi (željezo), redoslijed se ne mijenja sa stanjem
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'bs'));
+    }, [rows, types, search, onlyInStock, sortKey, activeType]);
 
-    const materialsById = useMemo(() => {
-        const map = new Map();
-        for (const material of materialsMeta || []) {
-            map.set(material.id, material);
-        }
-        return map;
-    }, [materialsMeta]);
-
-    const query = search.trim().toLowerCase();
-    const tree = useMemo(() => buildTree(rows, taxonomyTree, sortKey, sortDir), [rows, taxonomyTree, sortKey, sortDir]);
-    const filteredTree = useMemo(() => filterTree(tree, query), [tree, query]);
+    const typeChips = useMemo(() => {
+        const counts = new Map(types.map((t) => [t.name, 0]));
+        for (const row of rows) counts.set(row.category || 'Ostalo', (counts.get(row.category || 'Ostalo') || 0) + 1);
+        return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'bs'));
+    }, [rows, types]);
 
     useEffect(() => {
-        if (!filteredTree.length) return;
-        const firstCategory = filteredTree[0];
-        setExpandedCategories((prev) => ({ ...prev, [firstCategory.id]: true }));
-    }, [filteredTree]);
+        if (!loading && boardRef.current) revealIn(boardRef.current.children);
+    }, [loading, activeType]);
 
-    const totalKg = useMemo(() => filteredTree.reduce((sum, category) => sum + toNumber(category.stockKg, 0), 0), [filteredTree]);
+    const totalKg = rows.reduce((sum, row) => sum + toNum(row.stockKg), 0);
+    const totalValue = rows.reduce((sum, row) => sum + Math.max(0, toNum(row.stockKg)) * toNum(row.avgBuyPrice), 0);
+    const negative = rows.filter((row) => toNum(row.stockKg) < -0.009).length;
 
-    const allSubcategoryOptions = useMemo(() => {
-        const list = [];
-        for (const cat of taxonomyTree || []) {
-            for (const sub of cat.subcategories || []) {
-                list.push({
-                    id: sub.id,
-                    name: sub.name,
-                    categoryId: cat.id,
-                    categoryName: cat.name,
-                });
-            }
-        }
-        return list;
-    }, [taxonomyTree]);
-
-    const modalSubcategories = useMemo(() => {
-        if (!form.categoryId) return allSubcategoryOptions;
-        return allSubcategoryOptions.filter((row) => row.categoryId === form.categoryId);
-    }, [allSubcategoryOptions, form.categoryId]);
-
-    const openModal = (nextModal, initialForm) => {
-        setStatus('');
-        setModal(nextModal);
-        setForm(initialForm || {});
+    /* ---------- Materijal ---------- */
+    const openNewMaterial = (typeName) => {
+        const type = types.find((t) => t.name === typeName) || types[0];
+        setFormError('');
+        setMaterialForm({ ...emptyMaterialForm, categoryId: type?.id || '', newTypeMode: !types.length });
     };
 
-    const closeModal = () => {
-        if (saving) return;
-        setModal({ open: false, entity: 'category', mode: 'create', context: null });
-        setForm({});
-    };
-
-    const openCreateCategory = () => openModal(
-        { open: true, entity: 'category', mode: 'create', context: null },
-        { name: '' },
-    );
-
-    const openEditCategory = (categoryName) => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName);
-        if (!category) {
-            setStatus('Kategorija nije pronađena u taxonomy stablu.');
-            return;
-        }
-        openModal(
-            { open: true, entity: 'category', mode: 'edit', context: { id: category.id } },
-            { name: category.name },
-        );
-    };
-
-    const openCreateSubcategory = (categoryName = '') => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName);
-        openModal(
-            { open: true, entity: 'subcategory', mode: 'create', context: null },
-            {
-                categoryId: category?.id || (taxonomyTree[0]?.id || ''),
-                name: '',
-            },
-        );
-    };
-
-    const openEditSubcategory = (categoryName, subcategoryName) => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName);
-        const subcategory = (category?.subcategories || []).find((row) => row.name === subcategoryName);
-        if (!subcategory) {
-            setStatus('Podkategorija nije pronađena u taxonomy stablu.');
-            return;
-        }
-        openModal(
-            { open: true, entity: 'subcategory', mode: 'edit', context: { id: subcategory.id } },
-            {
-                categoryId: category.id,
-                categoryName: category.name,
-                name: subcategory.name,
-            },
-        );
-    };
-
-    const openCreateMaterial = (categoryName = '', subcategoryName = '') => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName) || taxonomyTree[0];
-        const subcategory = (category?.subcategories || []).find((s) => s.name === subcategoryName) || category?.subcategories?.[0];
-        openModal(
-            { open: true, entity: 'material', mode: 'create', context: null },
-            {
-                code: '',
-                name: '',
-                categoryId: category?.id || '',
-                subcategoryId: subcategory?.id || '',
-                baseUnit: 'KG',
-                buyPrice: '',
-                basePrice: '',
-            },
-        );
-    };
-
-    const openEditMaterial = (materialId) => {
-        const material = materialsById.get(materialId);
-        if (!material) {
-            setStatus('Materijal nije pronađen.');
-            return;
-        }
-        openModal(
-            { open: true, entity: 'material', mode: 'edit', context: { code: material.code } },
-            {
-                code: material.code || '',
-                name: material.name || '',
-                categoryId: material.categoryId || '',
-                subcategoryId: material.subcategoryId || '',
-                baseUnit: material.baseUnit || 'KG',
-                buyPrice: material.buyPrice ?? '',
-                basePrice: material.basePrice ?? '',
-            },
-        );
-    };
-
-    const openCreateVariant = (materialId = '') => {
-        const material = materialsById.get(materialId) || materialsMeta[0];
-        if (!material) {
-            setStatus('Prvo dodaj materijal, pa podmaterijal.');
-            return;
-        }
-        openModal(
-            { open: true, entity: 'variant', mode: 'create', context: { code: material.code } },
-            {
-                materialId: material.id,
-                grade: '',
-                condition: 'Standard',
-                buyPrice: material.buyPrice ?? '',
-                minPurity: '',
-            },
-        );
-    };
-
-    const openEditVariant = (materialId, variantId) => {
-        const material = materialsById.get(materialId);
-        const variant = (material?.variants || []).find((v) => v.id === variantId);
-        if (!material || !variant) {
-            setStatus('Podmaterijal nije pronađen.');
-            return;
-        }
-        openModal(
-            { open: true, entity: 'variant', mode: 'edit', context: { code: material.code, variantId: variant.id } },
-            {
-                materialId: material.id,
-                grade: variant.grade || '',
-                condition: variant.condition || 'Standard',
-                buyPrice: variant.buyPrice ?? '',
-                minPurity: variant.minPurity ?? '',
-            },
-        );
-    };
-
-    const deleteCategory = async (categoryName) => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName);
-        if (!category) return;
-        if (!window.confirm(`Obrisati kategoriju "${category.name}"?`)) return;
-        try {
-            await api.delete(`/materials/taxonomy/categories/${category.id}`);
-            setStatus('Kategorija obrisana.');
-            await loadData();
-        } catch (e) {
-            setStatus(e?.response?.data?.error || 'Brisanje kategorije nije uspjelo.');
-        }
-    };
-
-    const deleteSubcategory = async (categoryName, subcategoryName) => {
-        const category = taxonomyIndex.byCategoryName.get(categoryName);
-        const subcategory = (category?.subcategories || []).find((row) => row.name === subcategoryName);
-        if (!subcategory) return;
-        if (!window.confirm(`Obrisati podkategoriju "${subcategory.name}"?`)) return;
-        try {
-            await api.delete(`/materials/taxonomy/subcategories/${subcategory.id}`);
-            setStatus('Podkategorija obrisana.');
-            await loadData();
-        } catch (e) {
-            setStatus(e?.response?.data?.error || 'Brisanje podkategorije nije uspjelo.');
-        }
-    };
-
-    const deleteMaterial = async (materialId) => {
-        const material = materialsById.get(materialId);
-        if (!material) return;
-        if (!window.confirm(`Obrisati materijal "${material.name}"?`)) return;
-        try {
-            await api.delete(`/materials/${material.code}`);
-            setStatus('Materijal obrisan.');
-            await loadData();
-        } catch (e) {
-            setStatus(e?.response?.data?.error || 'Brisanje materijala nije uspjelo.');
-        }
-    };
-
-    const deleteVariant = async (materialId, variantId) => {
-        const material = materialsById.get(materialId);
-        const variant = (material?.variants || []).find((row) => row.id === variantId);
-        if (!material || !variant) return;
-        if (!window.confirm(`Obrisati podmaterijal "${variant.grade}"?`)) return;
-        try {
-            await api.delete(`/materials/${material.code}/variants/${variant.id}`);
-            setStatus('Podmaterijal obrisan.');
-            await loadData();
-        } catch (e) {
-            setStatus(e?.response?.data?.error || 'Brisanje podmaterijala nije uspjelo.');
-        }
-    };
-
-    const openStockModal = ({ mode, materialId, variantId = null, materialLabel, unitPrice = 0 }) => {
-        if (!materialId) {
-            setStatus('Nije moguće ažurirati stanje za ovu stavku.');
-            return;
-        }
-        setStockModal({
-            open: true,
-            mode,
-            materialId,
-            materialLabel: materialLabel || 'Materijal',
-            variantId,
-            quantity: '',
-            unitPrice: String(toNumber(unitPrice, 0)),
-            note: '',
-            zone: 'DEFAULT',
+    const openEditMaterial = (row) => {
+        setDetail(null);
+        setFormError('');
+        setMaterialForm({
+            ...emptyMaterialForm,
+            originalCode: row.code,
+            code: displayCode(row.code),
+            name: row.materialName || '',
+            categoryId: row.categoryId || types.find((t) => t.name === row.category)?.id || '',
+            baseUnit: row.unit || 'KG',
+            buyPrice: row.buyPrice ? String(row.buyPrice).replace('.', ',') : '',
+            basePrice: row.mktPrice ? String(row.mktPrice).replace('.', ',') : '',
         });
     };
 
-    const closeStockModal = () => {
-        if (stockSaving) return;
-        setStockModal((prev) => ({ ...prev, open: false }));
-    };
-
-    const submitStockModal = async (e) => {
+    const saveMaterial = async (e) => {
         e.preventDefault();
-        const quantity = toNumber(stockModal.quantity, 0);
-        const unitPrice = toNumber(stockModal.unitPrice, 0);
-        if (quantity <= 0) {
-            setStatus('Količina mora biti veća od 0.');
-            return;
-        }
-        setStockSaving(true);
-        setStatus('');
-        try {
-            const endpoint = stockModal.mode === 'in' ? '/inventory/transactions/purchase' : '/inventory/transactions/sale';
-            await api.post(endpoint, {
-                materialId: stockModal.materialId,
-                materialVariantId: stockModal.variantId || null,
-                quantity,
-                unitPrice,
-                zone: stockModal.zone || 'DEFAULT',
-                note: String(stockModal.note || '').trim() || null,
-            });
-            await loadData();
-            setStatus(stockModal.mode === 'in' ? 'Stanje uspješno dodano.' : 'Stanje uspješno skinuto.');
-            closeStockModal();
-        } catch (err) {
-            setStatus(err?.response?.data?.error || 'Promjena stanja nije uspjela.');
-        } finally {
-            setStockSaving(false);
-        }
-    };
-
-    const submitModal = async (e) => {
-        e.preventDefault();
+        const f = materialForm;
+        const name = f.name.trim();
+        if (!name) return setFormError('Upiši naziv materijala.');
+        if (f.newTypeMode ? !f.newType.trim() : !f.categoryId) return setFormError('Odaberi tip materijala.');
+        const buyPrice = f.buyPrice === '' ? null : parseInput(f.buyPrice);
+        const basePrice = f.basePrice === '' ? null : parseInput(f.basePrice);
+        if (Number.isNaN(buyPrice) || Number.isNaN(basePrice)) return setFormError('Cijena mora biti broj (npr. 0,40).');
+        const payload = {
+            name,
+            baseUnit: f.baseUnit,
+            buyPrice,
+            basePrice,
+            ...(f.newTypeMode ? { categoryName: f.newType.trim() } : { categoryId: f.categoryId }),
+        };
+        // prazna šifra kod postojećeg materijala ostavlja njegovu internu šifru
+        if (f.code.trim() || !f.originalCode) payload.code = f.code.trim();
         setSaving(true);
-        setStatus('');
+        setFormError('');
         try {
-            if (modal.entity === 'category') {
-                const payload = { name: String(form.name || '').trim() };
-                if (!payload.name) throw new Error('Naziv kategorije je obavezan.');
-                if (modal.mode === 'create') {
-                    await api.post('/materials/taxonomy/categories', payload);
-                } else {
-                    await api.put(`/materials/taxonomy/categories/${modal.context.id}`, payload);
-                }
-            } else if (modal.entity === 'subcategory') {
-                const payload = {
-                    categoryId: String(form.categoryId || '').trim(),
-                    name: String(form.name || '').trim(),
-                };
-                if (!payload.categoryId || !payload.name) throw new Error('Kategorija i naziv podkategorije su obavezni.');
-                if (modal.mode === 'create') {
-                    await api.post('/materials/taxonomy/subcategories', payload);
-                } else {
-                    await api.put(`/materials/taxonomy/subcategories/${modal.context.id}`, { name: payload.name });
-                }
-            } else if (modal.entity === 'material') {
-                const selectedCategory = taxonomyIndex.byCategoryId.get(String(form.categoryId || ''));
-                const selectedSubcategory = modalSubcategories.find((row) => row.id === form.subcategoryId);
-                const payload = {
-                    code: String(form.code || '').trim(),
-                    name: String(form.name || '').trim(),
-                    categoryId: String(form.categoryId || '').trim(),
-                    subcategoryId: String(form.subcategoryId || '').trim(),
-                    categoryName: selectedCategory?.name || '',
-                    subcategoryName: selectedSubcategory?.name || '',
-                    baseUnit: String(form.baseUnit || 'KG').trim() || 'KG',
-                    buyPrice: toNumber(form.buyPrice, 0),
-                    basePrice: toNumber(form.basePrice, 0),
-                };
-                if (!payload.code || !payload.name) throw new Error('Kod i naziv materijala su obavezni.');
-                if (!payload.categoryId || !payload.subcategoryId) throw new Error('Kategorija i podkategorija su obavezne.');
-                const legacyPayload = {
-                    code: payload.code,
-                    name: payload.name,
-                    category: `${payload.categoryName || 'Nedefinisano'} / ${payload.subcategoryName || 'Opste'}`,
-                    baseUnit: payload.baseUnit,
-                    buyPrice: payload.buyPrice,
-                    basePrice: payload.basePrice,
-                };
-                try {
-                    if (modal.mode === 'create') {
-                        await api.post('/materials', payload);
-                    } else {
-                        await api.put(`/materials/${modal.context.code}`, payload);
-                    }
-                } catch (materialErr) {
-                    const msg = String(materialErr?.response?.data?.error || materialErr?.message || '');
-                    const needsLegacyFallback = msg.toLowerCase().includes('unknown argument `categoryid`')
-                        || msg.toLowerCase().includes('unknown argument categoryid');
-                    if (!needsLegacyFallback) throw materialErr;
-                    if (modal.mode === 'create') {
-                        await api.post('/materials', legacyPayload);
-                    } else {
-                        await api.put(`/materials/${modal.context.code}`, legacyPayload);
-                    }
-                }
-            } else if (modal.entity === 'variant') {
-                const material = materialsById.get(form.materialId) || materialsMeta.find((row) => row.code === modal.context?.code);
-                if (!material) throw new Error('Materijal za podmaterijal nije pronađen.');
-                const payload = {
-                    grade: String(form.grade || '').trim(),
-                    condition: String(form.condition || 'Standard').trim() || 'Standard',
-                    buyPrice: toNumber(form.buyPrice, 0),
-                    minPurity: form.minPurity === '' ? null : toNumber(form.minPurity, 0),
-                    chemicalData: {},
-                };
-                if (!payload.grade) throw new Error('Naziv podmaterijala je obavezan.');
-                if (modal.mode === 'create') {
-                    await api.post(`/materials/${material.code}/variants`, payload);
-                } else {
-                    await api.put(`/materials/${modal.context.code}/variants/${modal.context.variantId}`, payload);
-                }
-            }
-
+            if (f.originalCode) await api.put(`/materials/${encodeURIComponent(f.originalCode)}`, payload);
+            else await api.post('/materials', payload);
+            setMaterialForm(null);
+            say(f.originalCode ? `Materijal "${name}" je sačuvan.` : `Materijal "${name}" je dodan.`);
             await loadData();
-            closeModal();
-            setStatus('Sačuvano.');
         } catch (err) {
-            setStatus(err?.response?.data?.error || err?.message || 'Operacija nije uspjela.');
+            setFormError(err?.response?.data?.error || 'Čuvanje nije uspjelo.');
         } finally {
             setSaving(false);
         }
     };
 
-    const totalValue = rows.reduce((sum, row) => sum + toNumber(row.stockKg) * toNumber(row.avgBuyPrice), 0);
-    const negativeRows = rows.filter((row) => toNumber(row.stockKg) < -0.009).length;
-    const materialCount = new Set(rows.map((row) => row.materialId).filter(Boolean)).size;
-    const statusTone = /nije|neusp|greš|error|failed/i.test(status) ? 'danger' : 'success';
-
-    const expandAll = () => {
-        const cats = {};
-        const subs = {};
-        filteredTree.forEach((category) => {
-            cats[category.id] = true;
-            category.subcategories.forEach((subcategory) => { subs[subcategory.id] = true; });
-        });
-        setExpandedCategories(cats);
-        setExpandedSubcategories(subs);
-    };
-    const collapseAll = () => {
-        setExpandedCategories({});
-        setExpandedSubcategories({});
-        setExpandedMaterials({});
+    const deleteMaterial = async (row) => {
+        if (!window.confirm(`Obrisati materijal "${row.materialName}"?\n\nAko ima stara vaganja, ostaje u istoriji ali nestaje iz kataloga.`)) return;
+        try {
+            const res = await api.delete(`/materials/${encodeURIComponent(row.code)}`);
+            setDetail(null);
+            say(res?.data?.data?.archived
+                ? `"${row.materialName}" je uklonjen iz kataloga (stara vaganja ostaju).`
+                : `"${row.materialName}" je obrisan.`);
+            await loadData();
+        } catch (err) {
+            say(err?.response?.data?.error || 'Brisanje nije uspjelo.', 'danger');
+        }
     };
 
-    const IconAction = ({ icon, label, onClick, disabled, tone }) => (
-        <Button variant={tone === 'danger' ? 'ghost' : 'ghost'} size="sm" icon={icon} aria-label={label} title={label} onClick={onClick} disabled={disabled} className={tone === 'danger' ? 'inv-danger' : tone === 'success' ? 'inv-success' : tone === 'warn' ? 'inv-warn' : ''} />
-    );
+    /* ---------- Tip materijala ---------- */
+    const saveType = async (e) => {
+        e.preventDefault();
+        const name = typeForm.name.trim();
+        if (!name) return setFormError('Upiši naziv tipa.');
+        setSaving(true);
+        setFormError('');
+        try {
+            if (typeForm.id) await api.put(`/materials/taxonomy/categories/${typeForm.id}`, { name });
+            else await api.post('/materials/taxonomy/categories', { name });
+            setTypeForm(null);
+            say(`Tip "${name}" je sačuvan.`);
+            await loadData();
+        } catch (err) {
+            setFormError(err?.response?.data?.error || 'Čuvanje tipa nije uspjelo.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const deleteType = async (col) => {
+        if (!col.id || !window.confirm(`Obrisati tip "${col.name}"?`)) return;
+        try {
+            await api.delete(`/materials/taxonomy/categories/${col.id}`);
+            say(`Tip "${col.name}" je obrisan.`);
+            await loadData();
+        } catch (err) {
+            say(err?.response?.data?.error || 'Brisanje tipa nije uspjelo.', 'danger');
+        }
+    };
+
+    /* ---------- Stanje ---------- */
+    const openStock = (row, mode) => {
+        setDetail(null);
+        setFormError('');
+        setStockForm({ row, mode, quantity: '', unitPrice: row.avgBuyPrice ? String(Number(row.avgBuyPrice.toFixed(4))).replace('.', ',') : '', note: '' });
+    };
+
+    const saveStock = async (e) => {
+        e.preventDefault();
+        const quantity = parseInput(stockForm.quantity);
+        const unitPrice = stockForm.unitPrice === '' ? 0 : parseInput(stockForm.unitPrice);
+        if (!(quantity > 0)) return setFormError('Upiši količinu u kg (veću od 0).');
+        if (Number.isNaN(unitPrice)) return setFormError('Cijena mora biti broj.');
+        setSaving(true);
+        setFormError('');
+        try {
+            await api.post(stockForm.mode === 'in' ? '/inventory/transactions/purchase' : '/inventory/transactions/sale', {
+                materialId: stockForm.row.materialId,
+                quantity,
+                unitPrice,
+                note: stockForm.note.trim() || null,
+            });
+            say(`${stockForm.mode === 'in' ? 'Dodano' : 'Skinuto'} ${fmtNum(quantity, 2)} kg — ${stockForm.row.materialName}.`);
+            setStockForm(null);
+            await loadData();
+        } catch (err) {
+            const msg = err?.response?.data?.error || '';
+            setFormError(msg.startsWith('Insufficient stock') ? 'Nema toliko na stanju na ovoj lokaciji.' : msg || 'Promjena stanja nije uspjela.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    /* ---------- Excel ---------- */
+    // ID kolona služi za kasniji uvoz nazad
+    const exportExcel = () => {
+        const data = columns.flatMap((col) => col.items.map((row) => ({
+            ID: row.materialId,
+            'Šifra': displayCode(row.code),
+            Naziv: row.materialName,
+            Tip: col.name,
+            Jedinica: row.unit || 'KG',
+            'Otkupna cijena (KM/kg)': toNum(row.buyPrice),
+            'Prodajna cijena (KM/kg)': toNum(row.mktPrice),
+            'Stanje (kg)': toNum(row.stockKg),
+        })));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Materijali');
+        XLSX.writeFile(wb, `materijali_${locationName || 'sve'}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
 
     return (
         <div className="ui-page">
             <PageHeader
                 title="Materijali"
-                subtitle="Katalog i stanje · Kategorija → Podkategorija → Materijal → Podmaterijal"
+                subtitle={(
+                    <span className="row" style={{ gap: 6 }}>
+                        <MapPin size={14} /> Stanje za lokaciju: <b>{locationName || 'sve lokacije'}</b>
+                    </span>
+                )}
                 actions={(
                     <>
-                        <Button variant="secondary" icon={Plus} onClick={() => openCreateSubcategory()}>Podkategorija</Button>
-                        <Button variant="secondary" icon={Plus} onClick={() => openCreateMaterial()}>Materijal</Button>
-                        <Button variant="secondary" icon={Plus} onClick={() => openCreateVariant()}>Podmaterijal</Button>
-                        <Button icon={Plus} onClick={openCreateCategory}>Kategorija</Button>
+                        <Button variant="secondary" icon={Download} onClick={exportExcel} disabled={loading || !rows.length}>Excel</Button>
+                        <Button variant="secondary" icon={FolderPlus} onClick={() => { setFormError(''); setTypeForm({ id: null, name: '' }); }}>Novi tip</Button>
+                        <Button icon={Plus} onClick={() => openNewMaterial()}>Novi materijal</Button>
                     </>
                 )}
             />
 
-            <div className="ui-kpi-grid">
-                <StatCard label="Ukupno stanje" icon={Boxes} value={`${fmtTons(totalKg)} t`} hint={`${fmtKg(totalKg)} kg${query ? ' · filtrirano' : ''}`} loading={loading} />
-                <StatCard label="Vrijednost zalihe" icon={Wallet} tone="success" value={`${fmtMoney(totalValue)} KM`} hint="stanje × prosječna nabavna" loading={loading} />
-                <StatCard label="Materijala" icon={Package} value={fmtNumber(materialCount)} hint={`${fmtNumber(filteredTree.length)} kategorija`} loading={loading} />
-                <StatCard label="Negativno stanje" icon={AlertTriangle} tone={negativeRows ? 'danger' : 'success'} value={fmtNumber(negativeRows)} hint={negativeRows ? 'stavki za provjeru' : 'sve u redu'} loading={loading} />
+            <div className="mat-toolbar">
+                <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Traži materijal ili šifru…" />
+                <div className="mat-chips" role="group" aria-label="Tip materijala">
+                    <button type="button" className="mat-chip" aria-pressed={activeType === ALL} onClick={() => setActiveType(ALL)}>
+                        Sve <span>{rows.length}</span>
+                    </button>
+                    {typeChips.map(([name, count]) => (
+                        <button key={name} type="button" className="mat-chip" aria-pressed={activeType === name} onClick={() => setActiveType(activeType === name ? ALL : name)}>
+                            {name} <span>{count}</span>
+                        </button>
+                    ))}
+                </div>
+                <div className="mat-toolbar-end">
+                    <select className="ui-input" value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Redoslijed">
+                        <option value="name">Po nazivu</option>
+                        <option value="stock">Po stanju</option>
+                        <option value="code">Po šifri</option>
+                    </select>
+                    <label className="mat-check">
+                        <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
+                        Samo sa stanjem
+                    </label>
+                </div>
             </div>
 
-            {status && <Alert tone={statusTone} onClose={() => setStatus('')}>{status}</Alert>}
+            {!loading && !error && (
+                <p className="mat-summary">
+                    <span>Tipova: <b>{types.length}</b></span>
+                    <span>Materijala: <b>{rows.length}</b></span>
+                    <span>Ukupno na stanju: <b>{tons(totalKg)}</b></span>
+                    <span>Vrijednost: <b>{fmtMoney(totalValue)}</b></span>
+                    {negative > 0 && <span className="mat-summary-neg">U minusu: <b>{countLabel(negative)}</b></span>}
+                </p>
+            )}
 
-            <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži kategoriju, materijal, šifru ili podmaterijal..." />
-                    <select className="ui-input" style={{ width: 'auto' }} value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Sortiranje">
-                        <option value="name">Sortiraj: naziv</option>
-                        <option value="stockKg">Sortiraj: stanje</option>
-                    </select>
-                    <Button variant="secondary" icon={sortDir === 'asc' ? ArrowUpNarrowWide : ArrowDownWideNarrow} onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}>
-                        {sortDir === 'asc' ? 'Rastuće' : 'Opadajuće'}
-                    </Button>
-                    <Button variant="ghost" icon={ChevronsUpDown} onClick={expandAll}>Proširi sve</Button>
-                    <Button variant="ghost" icon={ChevronsDownUp} onClick={collapseAll}>Skupi sve</Button>
+            {status.text && <Alert tone={status.tone} onClose={() => say('')}>{status.text}</Alert>}
+
+            {loading ? (
+                <div className="mat-board">{[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 280, borderRadius: 14 }} />)}</div>
+            ) : error ? (
+                <Alert tone="danger">{error}</Alert>
+            ) : !columns.length ? (
+                <EmptyState icon={Boxes} title={search ? 'Nema rezultata' : 'Katalog je prazan'} text={search ? 'Probaj drugi naziv.' : 'Dodaj tip (npr. Željezo) pa materijale.'} />
+            ) : (
+                <div className="mat-board" ref={boardRef}>
+                    {columns.map((col) => (
+                        <section key={col.name} className="mat-col" aria-label={col.name} style={{ borderTopColor: metalPalette(col.name).mid }}>
+                            <header className="mat-col-head">
+                                <div style={{ minWidth: 0 }}>
+                                    <h2>{col.name}</h2>
+                                    <span>{countLabel(col.items.length)}</span>
+                                </div>
+                                <div className="mat-col-actions">
+                                    <b>{tons(col.totalKg)}</b>
+                                    <Button variant="soft" size="sm" icon={Plus} aria-label={`Dodaj materijal u ${col.name}`} title="Dodaj materijal" onClick={() => openNewMaterial(col.name)} />
+                                    {col.id && <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Preimenuj tip ${col.name}`} title="Preimenuj tip" onClick={() => { setFormError(''); setTypeForm({ id: col.id, name: col.name }); }} />}
+                                    {col.id && !col.items.length && <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši tip ${col.name}`} title="Obriši tip" onClick={() => deleteType(col)} />}
+                                </div>
+                            </header>
+                            {col.items.length ? (
+                                <div className="mat-table">
+                                    <div className="mat-tr mat-th" aria-hidden="true">
+                                        <span>Materijal</span>
+                                        <span>Na stanju</span>
+                                        <span>KM/kg</span>
+                                    </div>
+                                    {col.items.map((row) => {
+                                        const code = displayCode(row.code);
+                                        return (
+                                            <button key={row.materialId} type="button" className="mat-tr mat-row" onClick={() => setDetail(row)}>
+                                                <span className="mat-name"><b>{row.materialName}</b>{code && <small>{code}</small>}</span>
+                                                <span className="mat-stock" data-state={stockState(row.stockKg)}>{fmtNum(row.stockKg)} kg</span>
+                                                <span className="mat-price">{toNum(row.buyPrice) > 0 ? fmtPrice(row.buyPrice) : '—'}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <p className="mat-empty">Nema materijala. Dodaj prvi na +.</p>
+                            )}
+                        </section>
+                    ))}
                 </div>
+            )}
 
-                {loading ? (
-                    <div className="stack" style={{ padding: 18, gap: 10 }}>
-                        {[0, 1, 2, 3].map((i) => <div key={i} className="ui-skeleton" style={{ height: 40 }} />)}
-                    </div>
-                ) : error ? (
-                    <div style={{ padding: 18 }}><Alert tone="danger">{error}</Alert></div>
-                ) : filteredTree.length === 0 ? (
-                    <EmptyState icon={Boxes} title={query ? 'Nema rezultata pretrage' : 'Katalog je prazan'} />
-                ) : (
-                    <div className="ui-table-wrap">
-                        <table className="inv-table">
-                            <thead>
-                                <tr>
-                                    <th>Naziv</th>
-                                    <th>Nivo</th>
-                                    <th className="num">Stanje (kg)</th>
-                                    <th className="num">Stanje (t)</th>
-                                    <th className="num">Nabavna</th>
-                                    <th className="num">Market</th>
-                                    <th style={{ textAlign: 'right' }}>Akcije</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {filteredTree.map((category) => (
-                                    <Fragment key={category.id}>
-                                        <tr className="inv-row inv-cat">
-                                            <td>
-                                                <button
-                                                    type="button"
-                                                    className="inv-toggle"
-                                                    aria-expanded={Boolean(expandedCategories[category.id])}
-                                                    onClick={() => setExpandedCategories((prev) => ({ ...prev, [category.id]: !prev[category.id] }))}
-                                                >
-                                                    <ChevronRight size={15} className="inv-chev" />
-                                                    <span>{category.name}</span>
-                                                    <span className="inv-hint">{category.subcategories.length} podkat.</span>
-                                                </button>
-                                            </td>
-                                            <td><Badge tone="info">Kategorija</Badge></td>
-                                            <td className="num" style={{ fontWeight: 700 }}>{fmtKg(category.stockKg)}</td>
-                                            <td className="num" style={{ fontWeight: 700 }}>{fmtTons(category.stockKg)}</td>
-                                            <td className="num muted">—</td>
-                                            <td className="num muted">—</td>
-                                            <td>
-                                                <div className="inv-actions">
-                                                    <IconAction icon={FolderPlus} label="Dodaj podkategoriju" onClick={() => openCreateSubcategory(category.name)} />
-                                                    <IconAction icon={Pencil} label="Uredi kategoriju" onClick={() => openEditCategory(category.name)} />
-                                                    <IconAction icon={Trash2} label="Obriši kategoriju" tone="danger" onClick={() => deleteCategory(category.name)} />
-                                                </div>
-                                            </td>
-                                        </tr>
-
-                                        {expandedCategories[category.id] && category.subcategories.map((subcategory) => (
-                                            <Fragment key={subcategory.id}>
-                                                <tr className="inv-row inv-sub">
-                                                    <td>
-                                                        <button
-                                                            type="button"
-                                                            className="inv-toggle"
-                                                            style={{ paddingLeft: 22 }}
-                                                            aria-expanded={Boolean(expandedSubcategories[subcategory.id])}
-                                                            onClick={() => setExpandedSubcategories((prev) => ({ ...prev, [subcategory.id]: !prev[subcategory.id] }))}
-                                                        >
-                                                            <ChevronRight size={15} className="inv-chev" />
-                                                            <span>{subcategory.name}</span>
-                                                            <span className="inv-hint">{subcategory.materials.length} mat.</span>
-                                                        </button>
-                                                    </td>
-                                                    <td><Badge tone="violet">Podkategorija</Badge></td>
-                                                    <td className="num" style={{ fontWeight: 600 }}>{fmtKg(subcategory.stockKg)}</td>
-                                                    <td className="num">{fmtTons(subcategory.stockKg)}</td>
-                                                    <td className="num muted">—</td>
-                                                    <td className="num muted">—</td>
-                                                    <td>
-                                                        <div className="inv-actions">
-                                                            <IconAction icon={FilePlus2} label="Dodaj materijal" onClick={() => openCreateMaterial(category.name, subcategory.name)} />
-                                                            <IconAction icon={Pencil} label="Uredi podkategoriju" onClick={() => openEditSubcategory(category.name, subcategory.name)} />
-                                                            <IconAction icon={Trash2} label="Obriši podkategoriju" tone="danger" onClick={() => deleteSubcategory(category.name, subcategory.name)} />
-                                                        </div>
-                                                    </td>
-                                                </tr>
-
-                                                {expandedSubcategories[subcategory.id] && subcategory.materials.map((material) => (
-                                                    <Fragment key={material.id}>
-                                                        <tr className="inv-row inv-mat">
-                                                            <td>
-                                                                <button
-                                                                    type="button"
-                                                                    className="inv-toggle"
-                                                                    style={{ paddingLeft: 44 }}
-                                                                    aria-expanded={Boolean(expandedMaterials[material.id])}
-                                                                    onClick={() => setExpandedMaterials((prev) => ({ ...prev, [material.id]: !prev[material.id] }))}
-                                                                >
-                                                                    <ChevronRight size={15} className="inv-chev" />
-                                                                    <span className="inv-code">{material.code}</span>
-                                                                    <span>{material.name}</span>
-                                                                    <span className="inv-hint">{material.variants.length} podmat.</span>
-                                                                </button>
-                                                            </td>
-                                                            <td><Badge tone="success">Materijal</Badge></td>
-                                                            <td className="num" style={{ fontWeight: 600, color: toNumber(material.stockKg) < 0 ? 'var(--danger-ink)' : undefined }}>{fmtKg(material.stockKg)}</td>
-                                                            <td className="num">{fmtTons(material.stockKg)}</td>
-                                                            <td className="num muted">—</td>
-                                                            <td className="num muted">—</td>
-                                                            <td>
-                                                                <div className="inv-actions">
-                                                                    <IconAction
-                                                                        icon={PackagePlus}
-                                                                        label="Dodaj stanje"
-                                                                        tone="success"
-                                                                        disabled={!material.materialId}
-                                                                        onClick={() => openStockModal({
-                                                                            mode: 'in',
-                                                                            materialId: material.materialId,
-                                                                            materialLabel: `${material.code} - ${material.name}`,
-                                                                            unitPrice: Number(materialsById.get(material.materialId)?.buyPrice || 0),
-                                                                        })}
-                                                                    />
-                                                                    <IconAction
-                                                                        icon={PackageMinus}
-                                                                        label="Skini stanje"
-                                                                        tone="warn"
-                                                                        disabled={!material.materialId}
-                                                                        onClick={() => openStockModal({
-                                                                            mode: 'out',
-                                                                            materialId: material.materialId,
-                                                                            materialLabel: `${material.code} - ${material.name}`,
-                                                                            unitPrice: Number(materialsById.get(material.materialId)?.buyPrice || 0),
-                                                                        })}
-                                                                    />
-                                                                    <IconAction icon={Layers} label="Dodaj podmaterijal" onClick={() => openCreateVariant(material.materialId)} />
-                                                                    <IconAction icon={Pencil} label="Uredi materijal" onClick={() => openEditMaterial(material.materialId)} />
-                                                                    <IconAction icon={Trash2} label="Obriši materijal" tone="danger" onClick={() => deleteMaterial(material.materialId)} />
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-
-                                                        {expandedMaterials[material.id] && material.variants.map((variant) => (
-                                                            <tr key={variant.id} className="inv-row inv-var">
-                                                                <td><span className="inv-var-name">{variant.name}</span></td>
-                                                                <td><Badge tone="outline">Podmaterijal</Badge></td>
-                                                                <td className="num" style={{ color: toNumber(variant.stockKg) < 0 ? 'var(--danger-ink)' : undefined }}>{fmtKg(variant.stockKg)}</td>
-                                                                <td className="num">{fmtTons(variant.stockKg)}</td>
-                                                                <td className="num">{fmtMoney(variant.avgBuyPrice)}</td>
-                                                                <td className="num">{fmtMoney(variant.mktPrice)}</td>
-                                                                <td>
-                                                                    <div className="inv-actions">
-                                                                        <IconAction
-                                                                            icon={PackagePlus}
-                                                                            label="Dodaj stanje"
-                                                                            tone="success"
-                                                                            disabled={!variant.variantId}
-                                                                            onClick={() => openStockModal({
-                                                                                mode: 'in',
-                                                                                materialId: variant.materialId,
-                                                                                variantId: variant.variantId,
-                                                                                materialLabel: `${variant.materialCode || ''} - ${variant.name}`,
-                                                                                unitPrice: variant.avgBuyPrice,
-                                                                            })}
-                                                                        />
-                                                                        <IconAction
-                                                                            icon={PackageMinus}
-                                                                            label="Skini stanje"
-                                                                            tone="warn"
-                                                                            disabled={!variant.variantId}
-                                                                            onClick={() => openStockModal({
-                                                                                mode: 'out',
-                                                                                materialId: variant.materialId,
-                                                                                variantId: variant.variantId,
-                                                                                materialLabel: `${variant.materialCode || ''} - ${variant.name}`,
-                                                                                unitPrice: variant.avgBuyPrice,
-                                                                            })}
-                                                                        />
-                                                                        <IconAction icon={Pencil} label="Uredi podmaterijal" disabled={!variant.variantId} onClick={() => openEditVariant(variant.materialId, variant.variantId)} />
-                                                                        <IconAction icon={Trash2} label="Obriši podmaterijal" tone="danger" disabled={!variant.variantId} onClick={() => deleteVariant(variant.materialId, variant.variantId)} />
-                                                                    </div>
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </Fragment>
-                                                ))}
-                                            </Fragment>
-                                        ))}
-                                    </Fragment>
-                                ))}
-                            </tbody>
-                        </table>
+            {/* ---------- Detalj materijala: sve akcije na jednom mjestu ---------- */}
+            <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title={detail?.materialName} subtitle={detail ? `${detail.category}${displayCode(detail.code) ? ` · šifra ${displayCode(detail.code)}` : ''}` : ''} width={520}>
+                {detail && (
+                    <div className="stack" style={{ gap: 16 }}>
+                        <div className="mat-card-art mat-detail-art" style={{ background: metalPalette(detail.category).bg }}>
+                            <span className="mat-badge" data-state={stockState(detail.stockKg)}>{STOCK_LABEL[stockState(detail.stockKg)]}</span>
+                            <MetalArt type={detail.category} width={150} />
+                        </div>
+                        <div className="mat-detail-stock">
+                            <span>Na stanju ({locationName || 'sve lokacije'})</span>
+                            <b data-neg={toNum(detail.stockKg) < 0}>{fmtNum(detail.stockKg, 2)} kg</b>
+                            <small>{tons(detail.stockKg)} · otkup {fmtNum(detail.buyPrice, 2)} KM/kg · prodaja {fmtNum(detail.mktPrice, 2)} KM/kg</small>
+                        </div>
+                        <div className="mat-detail-actions">
+                            <Button size="lg" variant="success" icon={PackagePlus} onClick={() => openStock(detail, 'in')}>Dodaj stanje</Button>
+                            <Button size="lg" variant="secondary" icon={PackageMinus} onClick={() => openStock(detail, 'out')}>Skini stanje</Button>
+                        </div>
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                            <Button variant="ghost" icon={Trash2} onClick={() => deleteMaterial(detail)} style={{ color: 'var(--danger-ink)' }}>Obriši</Button>
+                            <Button variant="secondary" icon={Pencil} onClick={() => openEditMaterial(detail)}>Uredi materijal</Button>
+                        </div>
                     </div>
                 )}
-            </Card>
-
-            <Modal open={modal.open} onClose={closeModal} title={modalTitle(modal.mode, modal.entity)} width={620}>
-                <form onSubmit={submitModal}>
-                    <div className="ui-form-grid">
-                        {(modal.entity === 'subcategory' || modal.entity === 'material') && (
-                            <Field label="Kategorija" span={modal.entity === 'subcategory' ? 'all' : undefined}>
-                                <select
-                                    className="ui-input"
-                                    value={form.categoryId || ''}
-                                    onChange={(e) => setForm((prev) => ({ ...prev, categoryId: e.target.value, subcategoryId: '' }))}
-                                    disabled={modal.entity === 'subcategory' && modal.mode === 'edit'}
-                                >
-                                    <option value="">Odaberi kategoriju</option>
-                                    {(taxonomyTree || []).map((cat) => (
-                                        <option key={cat.id} value={cat.id}>{cat.name}</option>
-                                    ))}
-                                </select>
-                            </Field>
-                        )}
-
-                        {(modal.entity === 'subcategory' || modal.entity === 'category') && (
-                            <Field label="Naziv" required span="all">
-                                <input className="ui-input" value={form.name || ''} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Naziv" autoFocus />
-                            </Field>
-                        )}
-
-                        {modal.entity === 'material' && (
-                            <>
-                                <Field label="Podkategorija">
-                                    <select className="ui-input" value={form.subcategoryId || ''} onChange={(e) => setForm((prev) => ({ ...prev, subcategoryId: e.target.value }))}>
-                                        <option value="">Odaberi podkategoriju</option>
-                                        {modalSubcategories.map((sub) => (
-                                            <option key={sub.id} value={sub.id}>{sub.name}</option>
-                                        ))}
-                                    </select>
-                                </Field>
-                                <Field label="Šifra" required>
-                                    <input className="ui-input font-code" value={form.code || ''} onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))} placeholder="MAT-001" />
-                                </Field>
-                                <Field label="Naziv" required>
-                                    <input className="ui-input" value={form.name || ''} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Bakar milberry" />
-                                </Field>
-                                <Field label="Jedinica">
-                                    <input className="ui-input" value={form.baseUnit || 'KG'} onChange={(e) => setForm((prev) => ({ ...prev, baseUnit: e.target.value }))} />
-                                </Field>
-                                <Field label="Nabavna cijena (KM/kg)">
-                                    <input type="number" step="0.0001" className="ui-input font-mono" value={form.buyPrice} onChange={(e) => setForm((prev) => ({ ...prev, buyPrice: e.target.value }))} />
-                                </Field>
-                                <Field label="Market cijena (KM/kg)">
-                                    <input type="number" step="0.0001" className="ui-input font-mono" value={form.basePrice} onChange={(e) => setForm((prev) => ({ ...prev, basePrice: e.target.value }))} />
-                                </Field>
-                            </>
-                        )}
-
-                        {modal.entity === 'variant' && (
-                            <>
-                                <Field label="Materijal" span="all">
-                                    <select
-                                        className="ui-input"
-                                        value={form.materialId || ''}
-                                        onChange={(e) => {
-                                            const m = materialsById.get(e.target.value);
-                                            setForm((prev) => ({
-                                                ...prev,
-                                                materialId: e.target.value,
-                                                buyPrice: prev.buyPrice === '' ? (m?.buyPrice ?? '') : prev.buyPrice,
-                                            }));
-                                        }}
-                                        disabled={modal.mode === 'edit'}
-                                    >
-                                        <option value="">Odaberi materijal</option>
-                                        {(materialsMeta || []).map((m) => (
-                                            <option key={m.id} value={m.id}>{m.code} - {m.name}</option>
-                                        ))}
-                                    </select>
-                                </Field>
-                                <Field label="Naziv podmaterijala" required>
-                                    <input className="ui-input" value={form.grade || ''} onChange={(e) => setForm((prev) => ({ ...prev, grade: e.target.value }))} placeholder="Bakar 2" />
-                                </Field>
-                                <Field label="Stanje (condition)">
-                                    <input className="ui-input" value={form.condition || 'Standard'} onChange={(e) => setForm((prev) => ({ ...prev, condition: e.target.value }))} />
-                                </Field>
-                                <Field label="Nabavna cijena (KM/kg)">
-                                    <input type="number" step="0.0001" className="ui-input font-mono" value={form.buyPrice} onChange={(e) => setForm((prev) => ({ ...prev, buyPrice: e.target.value }))} />
-                                </Field>
-                                <Field label="Min. čistoća (%)">
-                                    <input type="number" step="0.01" className="ui-input font-mono" value={form.minPurity} onChange={(e) => setForm((prev) => ({ ...prev, minPurity: e.target.value }))} />
-                                </Field>
-                            </>
-                        )}
-                    </div>
-                    <div className="ui-modal-footer">
-                        <Button variant="secondary" onClick={closeModal} disabled={saving}>Otkaži</Button>
-                        <Button type="submit" disabled={saving}>{saving ? 'Čuvanje...' : 'Sačuvaj'}</Button>
-                    </div>
-                </form>
             </Modal>
 
-            <Modal
-                open={stockModal.open}
-                onClose={closeStockModal}
-                title={stockModal.mode === 'in' ? 'Dodaj stanje' : 'Skini stanje'}
-                subtitle={stockModal.materialLabel}
-                width={560}
-            >
-                <form onSubmit={submitStockModal}>
-                    <Alert tone={stockModal.mode === 'in' ? 'info' : 'warning'}>
-                        {stockModal.mode === 'in' ? 'Ručna korekcija: stanje se uvećava i knjiži kao ulaz.' : 'Ručna korekcija: stanje se umanjuje i knjiži kao izlaz.'}
-                    </Alert>
-                    <div className="ui-form-grid" style={{ marginTop: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-                        <Field label="Količina (kg)" required>
-                            <input type="number" step="0.01" className="ui-input font-mono" value={stockModal.quantity} onChange={(e) => setStockModal((prev) => ({ ...prev, quantity: e.target.value }))} autoFocus />
+            {/* ---------- Novi / uredi materijal ---------- */}
+            <Modal open={Boolean(materialForm)} onClose={() => !saving && setMaterialForm(null)} title={materialForm?.originalCode ? 'Uredi materijal' : 'Novi materijal'} width={560}>
+                {materialForm && (
+                    <form onSubmit={saveMaterial} className="stack" style={{ gap: 14 }}>
+                        <div className="ui-form-grid">
+                            <Field label="Naziv" required span="all">
+                                <input className="ui-input lg" value={materialForm.name} onChange={(e) => setMaterialForm((p) => ({ ...p, name: e.target.value }))} placeholder="npr. Željezo E3" autoFocus />
+                            </Field>
+                            <Field label="Tip materijala" required>
+                                <select className="ui-input lg" value={materialForm.newTypeMode ? '__new__' : materialForm.categoryId} onChange={(e) => setMaterialForm((p) => ({ ...p, newTypeMode: e.target.value === '__new__', categoryId: e.target.value === '__new__' ? p.categoryId : e.target.value }))}>
+                                    {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                                    <option value="__new__">+ Novi tip…</option>
+                                </select>
+                            </Field>
+                            {materialForm.newTypeMode ? (
+                                <Field label="Naziv novog tipa" required>
+                                    <input className="ui-input lg" value={materialForm.newType} onChange={(e) => setMaterialForm((p) => ({ ...p, newType: e.target.value }))} placeholder="npr. Prokrom" />
+                                </Field>
+                            ) : (
+                                <Field label="Šifra artikla" hint="Opciono — ukucaj svoju šifru">
+                                    <input className="ui-input lg font-code" value={materialForm.code} onChange={(e) => setMaterialForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} />
+                                </Field>
+                            )}
+                            {materialForm.newTypeMode && (
+                                <Field label="Šifra artikla" hint="Opciono">
+                                    <input className="ui-input lg font-code" value={materialForm.code} onChange={(e) => setMaterialForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} />
+                                </Field>
+                            )}
+                            <Field label="Otkupna cijena (KM/kg)">
+                                <input className="ui-input lg" inputMode="decimal" value={materialForm.buyPrice} onChange={(e) => setMaterialForm((p) => ({ ...p, buyPrice: e.target.value }))} placeholder="0,40" />
+                            </Field>
+                            <Field label="Prodajna cijena (KM/kg)">
+                                <input className="ui-input lg" inputMode="decimal" value={materialForm.basePrice} onChange={(e) => setMaterialForm((p) => ({ ...p, basePrice: e.target.value }))} placeholder="0,45" />
+                            </Field>
+                            <Field label="Jedinica">
+                                <select className="ui-input lg" value={materialForm.baseUnit} onChange={(e) => setMaterialForm((p) => ({ ...p, baseUnit: e.target.value }))}>
+                                    <option value="KG">kg</option>
+                                    <option value="KOM">kom</option>
+                                </select>
+                            </Field>
+                        </div>
+                        {formError && <Alert tone="danger">{formError}</Alert>}
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <Button variant="secondary" onClick={() => setMaterialForm(null)} disabled={saving}>Odustani</Button>
+                            <Button type="submit" size="lg" disabled={saving}>{saving ? 'Snimam…' : 'Sačuvaj'}</Button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+
+            {/* ---------- Tip materijala ---------- */}
+            <Modal open={Boolean(typeForm)} onClose={() => !saving && setTypeForm(null)} title={typeForm?.id ? 'Preimenuj tip' : 'Novi tip materijala'} subtitle="npr. Željezo, Aluminijum, Bakar" width={440}>
+                {typeForm && (
+                    <form onSubmit={saveType} className="stack" style={{ gap: 14 }}>
+                        <Field label="Naziv tipa" required>
+                            <input className="ui-input lg" value={typeForm.name} onChange={(e) => setTypeForm((p) => ({ ...p, name: e.target.value }))} autoFocus />
                         </Field>
-                        <Field label="Cijena po kg">
-                            <input type="number" step="0.0001" className="ui-input font-mono" value={stockModal.unitPrice} onChange={(e) => setStockModal((prev) => ({ ...prev, unitPrice: e.target.value }))} />
-                        </Field>
-                        <Field label="Zona">
-                            <input className="ui-input" value={stockModal.zone} onChange={(e) => setStockModal((prev) => ({ ...prev, zone: e.target.value }))} />
-                        </Field>
-                        <Field label="Napomena" span="all">
-                            <input className="ui-input" value={stockModal.note} onChange={(e) => setStockModal((prev) => ({ ...prev, note: e.target.value }))} placeholder="Opciono" />
-                        </Field>
-                    </div>
-                    <div className="ui-modal-footer">
-                        <Button variant="secondary" onClick={closeStockModal} disabled={stockSaving}>Otkaži</Button>
-                        <Button type="submit" variant={stockModal.mode === 'in' ? 'success' : 'warning'} disabled={stockSaving}>
-                            {stockSaving ? 'Čuvanje...' : (stockModal.mode === 'in' ? 'Dodaj stanje' : 'Skini stanje')}
-                        </Button>
-                    </div>
-                </form>
+                        {formError && <Alert tone="danger">{formError}</Alert>}
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <Button variant="secondary" onClick={() => setTypeForm(null)} disabled={saving}>Odustani</Button>
+                            <Button type="submit" size="lg" disabled={saving}>{saving ? 'Snimam…' : 'Sačuvaj'}</Button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+
+            {/* ---------- Dodaj / skini stanje ---------- */}
+            <Modal open={Boolean(stockForm)} onClose={() => !saving && setStockForm(null)} title={stockForm?.mode === 'in' ? 'Dodaj na stanje' : 'Skini sa stanja'} subtitle={stockForm ? `${stockForm.row.materialName} · trenutno ${fmtNum(stockForm.row.stockKg, 2)} kg` : ''} width={480}>
+                {stockForm && (
+                    <form onSubmit={saveStock} className="stack" style={{ gap: 14 }}>
+                        <div className="ui-form-grid">
+                            <Field label="Količina (kg)" required span="all">
+                                <input className="ui-input lg" inputMode="decimal" value={stockForm.quantity} onChange={(e) => setStockForm((p) => ({ ...p, quantity: e.target.value }))} placeholder="npr. 1250" autoFocus />
+                            </Field>
+                            <Field label="Cijena (KM/kg)">
+                                <input className="ui-input lg" inputMode="decimal" value={stockForm.unitPrice} onChange={(e) => setStockForm((p) => ({ ...p, unitPrice: e.target.value }))} />
+                            </Field>
+                            <Field label="Napomena">
+                                <input className="ui-input lg" value={stockForm.note} onChange={(e) => setStockForm((p) => ({ ...p, note: e.target.value }))} placeholder="npr. inventura" />
+                            </Field>
+                        </div>
+                        {formError && <Alert tone="danger">{formError}</Alert>}
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                            <Button variant="secondary" onClick={() => setStockForm(null)} disabled={saving}>Odustani</Button>
+                            <Button type="submit" size="lg" variant={stockForm.mode === 'in' ? 'success' : 'primary'} disabled={saving}>{saving ? 'Snimam…' : stockForm.mode === 'in' ? 'Dodaj' : 'Skini'}</Button>
+                        </div>
+                    </form>
+                )}
             </Modal>
 
             <style>{`
-                .inv-table td { padding-top: 8px; padding-bottom: 8px; }
-                .inv-cat { background: var(--surface-2); }
-                .inv-cat:hover { background: var(--surface-3) !important; }
-                .inv-toggle {
-                    display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; border: none; background: transparent;
-                    font-weight: 600; font-size: 13px; color: var(--text); text-align: left; max-width: 520px;
+                .mat-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+                .mat-toolbar .grow { flex: 1 1 280px; max-width: 440px; }
+                .mat-toolbar .ui-input { height: 46px; font-size: 14.5px; border-radius: 12px; }
+                .mat-toolbar-end { display: flex; gap: 12px; align-items: center; margin-left: auto; }
+                .mat-toolbar-end .ui-input { width: auto; }
+                .mat-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+                .mat-chip {
+                    min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+                    color: var(--text-2); font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+                    transition: background .15s, border-color .15s, color .15s;
                 }
-                .inv-toggle:hover:not(:disabled) { background: transparent; color: var(--primary-ink); }
-                .inv-chev { color: var(--text-3); transition: transform .15s ease; flex-shrink: 0; }
-                .inv-toggle[aria-expanded='true'] .inv-chev { transform: rotate(90deg); color: var(--primary); }
-                .inv-cat .inv-toggle { font-weight: 700; }
-                .inv-mat .inv-toggle { font-weight: 500; }
-                .inv-hint { font-size: 11px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
-                .inv-code {
-                    font-family: var(--font-code); font-size: 11.5px; font-weight: 600; color: var(--primary-ink);
-                    background: var(--primary-50); padding: 1px 6px; border-radius: 5px; white-space: nowrap;
+                .mat-chip span { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .mat-chip:hover { border-color: var(--primary); }
+                .mat-chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; font-weight: 600; }
+                .mat-chip[aria-pressed="true"] span { color: rgba(255,255,255,.75); }
+                .mat-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+                .mat-check input { width: 18px; height: 18px; }
+                .mat-summary { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 15px; color: var(--text-2); }
+                .mat-summary b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+                .mat-summary-neg, .mat-summary-neg b { color: var(--danger-ink); }
+                .mat-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+                .mat-col { background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--border-strong); border-radius: 14px; overflow: hidden; }
+                .mat-col-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+                .mat-col-head h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text); }
+                .mat-col-head span { font-size: 12.5px; color: var(--text-3); }
+                .mat-col-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+                .mat-col-actions b { font-size: 16px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 6px; white-space: nowrap; }
+                .mat-table { display: flex; flex-direction: column; max-height: 560px; overflow-y: auto; }
+                .mat-tr { display: grid; grid-template-columns: minmax(0, 1fr) 104px 56px; gap: 8px; align-items: center; padding: 0 16px; }
+                .mat-th { position: sticky; top: 0; z-index: 1; min-height: 34px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+                .mat-th span + span, .mat-stock, .mat-price { text-align: right; }
+                .mat-row { width: 100%; min-height: 50px; border: 0; border-bottom: 1px solid var(--surface-3); background: transparent; text-align: left; cursor: pointer; font-family: inherit; transition: background .15s; }
+                .mat-row:last-child { border-bottom: 0; }
+                .mat-row:hover { background: var(--primary-50); }
+                .mat-row:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
+                .mat-name { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; }
+                .mat-name b { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
+                .mat-name small { font-family: var(--font-code); font-size: 11.5px; color: var(--text-3); }
+                .mat-stock { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+                .mat-stock[data-state="out"] { color: var(--text-3); font-weight: 500; }
+                .mat-stock[data-state="neg"] { color: var(--danger-ink); }
+                .mat-price { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+                .mat-empty { margin: 0; padding: 16px; font-size: 13px; color: var(--text-3); }
+                .mat-card-art { position: relative; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+                .mat-badge { position: absolute; top: 10px; left: 10px; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #fff; background: #15803d; }
+                .mat-badge[data-state="out"] { background: #64748b; }
+                .mat-badge[data-state="neg"] { background: #dc2626; }
+                .mat-detail-art { height: 140px; }
+                .mat-detail-stock { display: grid; gap: 4px; padding: 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+                .mat-detail-stock span { font-size: 12.5px; color: var(--text-3); }
+                .mat-detail-stock b { font-size: 30px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+                .mat-detail-stock b[data-neg="true"] { color: var(--danger-ink); }
+                .mat-detail-stock small { font-size: 12.5px; color: var(--text-3); }
+                .mat-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+                @media (max-width: 560px) {
+                    .mat-board { grid-template-columns: 1fr; }
+                    .mat-toolbar-end { margin-left: 0; }
+                    .mat-detail-actions { grid-template-columns: 1fr; }
                 }
-                .inv-var-name { display: inline-block; padding-left: 70px; color: var(--text-2); position: relative; }
-                .inv-var-name::before {
-                    content: ''; position: absolute; left: 52px; top: 50%; width: 10px; height: 1px; background: var(--border-strong);
-                }
-                .inv-actions { display: flex; gap: 2px; justify-content: flex-end; }
-                .inv-actions .inv-danger:hover:not(:disabled) { color: var(--danger-ink); background: var(--danger-50); }
-                .inv-actions .inv-success { color: var(--success-ink); }
-                .inv-actions .inv-success:hover:not(:disabled) { background: var(--success-50); }
-                .inv-actions .inv-warn { color: var(--warning-ink); }
-                .inv-actions .inv-warn:hover:not(:disabled) { background: var(--warning-50); }
             `}</style>
         </div>
     );

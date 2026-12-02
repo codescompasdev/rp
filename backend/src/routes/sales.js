@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, requireLocation } from '../middleware/auth.js';
 import { applyOutbound } from '../services/stockLedger.js';
 
 const router = Router();
@@ -60,7 +60,7 @@ router.get('/orders/:id', async (req, res) => {
   res.json({ data });
 });
 
-router.post('/orders', async (req, res) => {
+router.post('/orders', requireLocation, async (req, res) => {
   const code = uniqueCode('SO');
   const { customerId, materialId, qtyKg, pricePerKg, items, ...rest } = req.body;
   const normalizedItems = normalizeItems(items, { materialId, qtyKg, pricePerKg });

@@ -54,7 +54,9 @@ api.interceptors.response.use(
         const originalRequest = error.config;
         const status = error?.response?.status;
 
-        if (status === 401 && !originalRequest?._retry) {
+        // pogrešan PIN/lozinka vraća 401: to nije istekla sesija, poruka mora ostati na ekranu
+        const isLoginCall = /^\/?auth\/(login|pin-login)/.test(String(originalRequest?.url || ''));
+        if (status === 401 && !originalRequest?._retry && !isLoginCall) {
             originalRequest._retry = true;
             try {
                 const nextAccessToken = await refreshTokens();

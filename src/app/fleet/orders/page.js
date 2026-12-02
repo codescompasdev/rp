@@ -23,7 +23,7 @@ export default function OrdersPage() {
     const columns = [
         { header: 'Broj Nalog', accessor: 'orderNumber' }, // Order #
         { header: 'Klijent', accessor: 'client' }, // Client
-        { header: 'Datum', accessor: 'date', render: row => new Date(row.date).toLocaleDateString() },
+        { header: 'Datum', accessor: 'date', render: row => new Date(row.date).toLocaleDateString('de-DE') },
         { header: 'Status', accessor: 'status' },
         {
             header: 'Akcije',

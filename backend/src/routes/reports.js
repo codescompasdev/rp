@@ -507,4 +507,83 @@ router.get('/flow', requireOwnerReview, async (req, res) => {
   });
 });
 
+// Željezo = materijal čija kategorija sadrži "zeljez" (Zeljezo, ZELJEZO E3, ...).
+export function isIronMaterial(material) {
+  const text = [material.category, material.categoryRef?.name].join(' ')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return text.includes('zeljez');
+}
+
+// Štampa: sve stavke željeza za svaku lokaciju (i nule) — ulaz/izlaz u periodu + trenutno stanje.
+router.get('/iron-by-location', requireOwnerReview, async (req, res) => {
+  const { from, to } = req.query;
+  // admin vidi sve lokacije bez obzira na odabranu firmu; ostali samo svoju (kao authMiddleware)
+  const scope = req.userRole === 'admin' ? {} : scopedWhere(req);
+
+  const [allMaterials, companies] = await Promise.all([
+    prisma.material.findMany({
+      select: { id: true, code: true, name: true, category: true, categoryRef: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.company.findMany({
+      where: scope.companyId ? { id: scope.companyId } : {},
+      select: { id: true, name: true, type: true },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
+  const materials = allMaterials.filter(isIronMaterial).map(({ id, code, name }) => ({ id, code, name }));
+  const materialIds = materials.map((m) => m.id);
+
+  const createdAt = {};
+  if (isValidYmd(from)) createdAt.gte = zonedDayStart(String(from));
+  if (isValidYmd(to)) createdAt.lt = zonedDayStart(addDaysYmd(String(to), 1));
+
+  const [stockRows, movements] = await Promise.all([
+    prisma.inventoryStock.groupBy({
+      by: ['companyId', 'materialId'],
+      where: { ...scope, materialId: { in: materialIds } },
+      _sum: { stockKg: true },
+    }),
+    prisma.inventoryTransaction.findMany({
+      where: {
+        ...scope,
+        materialId: { in: materialIds },
+        type: { in: ['purchase', 'sale'] },
+        ...(Object.keys(createdAt).length ? { createdAt } : {}),
+      },
+      select: { companyId: true, materialId: true, type: true, quantityKg: true, createdAt: true },
+    }),
+  ]);
+
+  const isCentral = (c) => /centrala/i.test(c.type || '');
+  const emptyItems = () => Object.fromEntries(materials.map((m) => [m.id, { inKg: 0, outKg: 0, stockKg: 0 }]));
+  const locations = [...companies]
+    .sort((a, b) => Number(isCentral(b)) - Number(isCentral(a)))
+    .map((c) => ({ id: c.id, name: c.name, items: emptyItems(), daily: {} }));
+  if (!locations.length) locations.push({ id: null, name: 'Bez lokacije', items: emptyItems(), daily: {} });
+  // zapisi bez firme idu u centralu (kao i ranije u štampi)
+  const byId = new Map(locations.map((l) => [l.id, l]));
+  const locationFor = (companyId) => byId.get(companyId) || locations[0];
+
+  stockRows.forEach((r) => {
+    locationFor(r.companyId).items[r.materialId].stockKg += Number(r._sum.stockKg || 0);
+  });
+  // daily: { 'YYYY-MM-DD': { materialId: { inKg, outKg } } } — samo dani sa prometom
+  movements.forEach((t) => {
+    const loc = locationFor(t.companyId);
+    const key = t.type === 'purchase' ? 'inKg' : 'outKg';
+    const qty = Number(t.quantityKg || 0);
+    loc.items[t.materialId][key] += qty;
+    const day = (loc.daily[ymdInTz(t.createdAt)] ||= {});
+    (day[t.materialId] ||= { inKg: 0, outKg: 0 })[key] += qty;
+  });
+
+  const days = [];
+  if (isValidYmd(from) && isValidYmd(to)) {
+    for (let d = String(from); d <= String(to); d = addDaysYmd(d, 1)) days.push(d);
+  }
+
+  return res.json({ data: { materials, locations, days } });
+});
+
 export default router;

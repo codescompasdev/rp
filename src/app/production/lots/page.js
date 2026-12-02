@@ -22,7 +22,7 @@ export default function LotsPage() {
                                 <td>{l.material}</td>
                                 <td className="font-mono">{l.ticket}</td>
                                 <td>{l.supplier}</td>
-                                <td className="font-mono" style={{ textAlign: 'right', fontWeight: 600 }}>{l.kg.toLocaleString()}</td>
+                                <td className="font-mono" style={{ textAlign: 'right', fontWeight: 600 }}>{l.kg.toLocaleString('de-DE')}</td>
                                 <td>{l.location}</td>
                                 <td><span style={{ padding: '2px 6px', fontSize: '11px', fontWeight: 700, background: l.status === 'Dostupno' ? '#dcfce7' : l.status === 'U Preradi' ? '#dbeafe' : '#fef3c7', color: l.status === 'Dostupno' ? '#15803d' : l.status === 'U Preradi' ? '#1d4ed8' : '#b45309' }}>{l.status}</span></td>
                                 <td><button onClick={() => setShowDetail(l)} style={{ padding: '2px 8px', background: 'transparent', border: '1px solid var(--border-color)', fontSize: '11px', cursor: 'pointer' }}>📋 Genealogija</button></td>
@@ -38,7 +38,7 @@ export default function LotsPage() {
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', fontSize: '12px' }}>
                             <div><span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>LOT</span><div className="font-mono" style={{ fontWeight: 700, fontSize: '16px' }}>{showDetail.id}</div></div>
                             <div><span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>MATERIJAL</span><div style={{ fontWeight: 600 }}>{showDetail.material}</div></div>
-                            <div><span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>TEŽINA</span><div className="font-mono" style={{ fontWeight: 700 }}>{showDetail.kg.toLocaleString()} KG</div></div>
+                            <div><span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>TEŽINA</span><div className="font-mono" style={{ fontWeight: 700 }}>{showDetail.kg.toLocaleString('de-DE')} KG</div></div>
                         </div>
                         <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px' }}>
                             {[
@@ -46,7 +46,7 @@ export default function LotsPage() {
                                 { step: '2. KAPIJA', desc: `Kamion registrovan`, detail: `Najava automatski pronađena`, icon: '🚛' },
                                 { step: '3. VAGANJE (BRUTO)', desc: `Bruto masa: očitana na vagi`, detail: `Tiket: ${showDetail.ticket}`, icon: '⚖️' },
                                 { step: '4. INSPEKCIJA', desc: `Kontrolor provjerio kvalitet`, detail: `Kalo primjenjen`, icon: '🔍' },
-                                { step: '5. VAGANJE (TARA)', desc: `Neto: ${showDetail.kg.toLocaleString()} KG`, detail: `Cijena utvrđena`, icon: '⚖️' },
+                                { step: '5. VAGANJE (TARA)', desc: `Neto: ${showDetail.kg.toLocaleString('de-DE')} KG`, detail: `Cijena utvrđena`, icon: '⚖️' },
                                 { step: '6. SKLADIŠTE', desc: `Lokacija: ${showDetail.location}`, detail: `LOT kreiran i aktivan`, icon: '📦' },
                             ].map((s, i) => (
                                 <div key={i} style={{ display: 'flex', gap: '8px', padding: '6px 8px', borderLeft: '3px solid var(--primary-color)', marginBottom: '4px', background: '#f8fafc' }}>

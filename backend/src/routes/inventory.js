@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, requireLocation } from '../middleware/auth.js';
 import { applyConversion, applyInbound, applyOutbound, applySortingSplit } from '../services/stockLedger.js';
 
 const router = Router();
@@ -23,8 +23,8 @@ function parseCategoryPath(pathValue) {
 
 router.get('/materials', async (req, res) => {
   const data = await prisma.material.findMany({
+    where: { archived: false },
     include: {
-      variants: true,
       categoryRef: true,
       subcategoryRef: { include: { category: true } },
     },
@@ -36,7 +36,6 @@ router.get('/materials', async (req, res) => {
 router.post('/materials', async (req, res) => {
   const data = await prisma.material.create({
     data: req.body,
-    include: { variants: true },
   });
   res.status(201).json({ data });
 });
@@ -57,10 +56,9 @@ router.post('/suppliers', async (req, res) => {
   res.status(201).json({ data });
 });
 
-router.post('/transactions/purchase', async (req, res) => {
+router.post('/transactions/purchase', requireLocation, async (req, res) => {
   const {
     materialId,
-    materialVariantId = null,
     quantity,
     unitPrice,
     note,
@@ -77,7 +75,6 @@ router.post('/transactions/purchase', async (req, res) => {
   const data = await prisma.$transaction(async (tx) => {
     await applyInbound(tx, {
       materialId,
-      materialVariantId,
       quantityKg: qty,
       unitPrice: price,
       note: note || null,
@@ -90,12 +87,11 @@ router.post('/transactions/purchase', async (req, res) => {
     return tx.inventoryTransaction.findFirst({
       where: {
         materialId,
-        materialVariantId: materialVariantId || null,
         companyId,
         type: 'purchase',
         createdBy: req.userId || null,
       },
-      include: { material: true, materialVariant: true },
+      include: { material: true },
       orderBy: { createdAt: 'desc' },
     });
   });
@@ -103,10 +99,9 @@ router.post('/transactions/purchase', async (req, res) => {
   return res.status(201).json({ data });
 });
 
-router.post('/transactions/sale', async (req, res) => {
+router.post('/transactions/sale', requireLocation, async (req, res) => {
   const {
     materialId,
-    materialVariantId = null,
     quantity,
     unitPrice,
     note,
@@ -124,8 +119,7 @@ router.post('/transactions/sale', async (req, res) => {
     const data = await prisma.$transaction(async (tx) => {
       await applyOutbound(tx, {
         materialId,
-        materialVariantId,
-        quantityKg: qty,
+          quantityKg: qty,
         unitPrice: price,
         note: note || null,
         createdBy: req.userId || null,
@@ -137,12 +131,11 @@ router.post('/transactions/sale', async (req, res) => {
       return tx.inventoryTransaction.findFirst({
         where: {
           materialId,
-          materialVariantId: materialVariantId || null,
-          companyId,
+            companyId,
           type: 'sale',
           createdBy: req.userId || null,
         },
-        include: { material: true, materialVariant: true },
+        include: { material: true },
         orderBy: { createdAt: 'desc' },
       });
     });
@@ -155,12 +148,10 @@ router.post('/transactions/sale', async (req, res) => {
   }
 });
 
-router.post('/conversions', async (req, res) => {
+router.post('/conversions', requireLocation, async (req, res) => {
   const {
     inputMaterialId,
-    inputMaterialVariantId = null,
     outputMaterialId,
-    outputMaterialVariantId = null,
     inputQtyKg,
     outputQtyKg,
     note,
@@ -179,9 +170,7 @@ router.post('/conversions', async (req, res) => {
     await prisma.$transaction(async (tx) => {
       await applyConversion(tx, {
         inputMaterialId,
-        inputMaterialVariantId,
         outputMaterialId,
-        outputMaterialVariantId,
         inputQtyKg: inputQty,
         outputQtyKg: outputQty,
         companyId,
@@ -199,10 +188,9 @@ router.post('/conversions', async (req, res) => {
   }
 });
 
-router.post('/sorting', async (req, res) => {
+router.post('/sorting', requireLocation, async (req, res) => {
   const {
     inputMaterialId,
-    inputMaterialVariantId = null,
     inputQtyKg,
     outputs = [],
     note,
@@ -223,7 +211,6 @@ router.post('/sorting', async (req, res) => {
 
   const normalizedOutputs = outputs.map((line) => ({
     materialId: String(line?.materialId || '').trim(),
-    materialVariantId: line?.materialVariantId ? String(line.materialVariantId).trim() : null,
     quantityKg: toNumber(line?.qtyKg ?? line?.quantityKg, 0),
   })).filter((line) => line.materialId && line.quantityKg > 0);
 
@@ -242,7 +229,6 @@ router.post('/sorting', async (req, res) => {
     await prisma.$transaction(async (tx) => {
       await applySortingSplit(tx, {
         inputMaterialId,
-        inputMaterialVariantId,
         inputQtyKg: inputQty,
         outputs: normalizedOutputs,
         companyId,
@@ -270,7 +256,7 @@ router.post('/sorting', async (req, res) => {
 });
 
 router.get('/transactions', async (req, res) => {
-  const { type, materialId, materialVariantId } = req.query;
+  const { type, materialId } = req.query;
   const where = {};
   if (type) {
     where.type = String(type);
@@ -278,76 +264,57 @@ router.get('/transactions', async (req, res) => {
   if (materialId) {
     where.materialId = String(materialId);
   }
-  if (materialVariantId) {
-    where.materialVariantId = String(materialVariantId);
-  }
   if (req.activeCompanyId) {
     where.companyId = req.activeCompanyId;
   }
   const data = await prisma.inventoryTransaction.findMany({
     where,
-    include: { material: true, materialVariant: true, stock: true },
+    include: { material: true, stock: true },
     orderBy: { createdAt: 'desc' },
     take: 200,
   });
   res.json({ data });
 });
 
+// Jedan red po materijalu: zbir svih redova stanja (stari podmaterijali se sabiraju dok ih migracija ne spoji).
 router.get('/grid', async (req, res) => {
   const companyId = req.activeCompanyId || req.userCompanyId || null;
   const materials = await prisma.material.findMany({
+    where: { archived: false },
     include: {
-      variants: true,
       categoryRef: true,
       subcategoryRef: { include: { category: true } },
-      inventoryStocks: {
-        where: companyId ? { companyId } : {},
-        include: { materialVariant: true },
-      },
+      inventoryStocks: { where: companyId ? { companyId } : {} },
     },
     orderBy: { code: 'asc' },
   });
-  const rows = materials.flatMap((material) => {
+  const rows = materials.map((material) => {
     const category = material.categoryRef?.name || material.subcategoryRef?.category?.name || parseCategoryPath(material.category).categoryName;
-    const subcategory = material.subcategoryRef?.name || parseCategoryPath(material.category).subcategoryName;
-    const variants = Array.isArray(material.variants) && material.variants.length
-      ? material.variants
-      : [{ id: null, grade: 'Osnovni kvalitet', buyPrice: material.buyPrice || 0 }];
-    return variants.map((variant) => {
-      const stocks = (material.inventoryStocks || []).filter((s) => {
-        if (variant.id) return s.materialVariantId === variant.id;
-        return !s.materialVariantId;
-      });
-      const stockKg = stocks.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
-      const avgBuyPrice = stocks.length
-        ? (stocks.reduce((sum, row) => sum + toNumber(row.avgBuyPrice, 0), 0) / stocks.length)
-        : toNumber(variant.buyPrice, toNumber(material.buyPrice, 0));
-      const mktPrice = stocks.length
-        ? (stocks.reduce((sum, row) => sum + toNumber(row.mktPrice, 0), 0) / stocks.length)
-        : toNumber(material.basePrice, 0);
-      return {
-        materialId: material.id,
-        variantId: variant.id,
-        code: material.code,
-        materialName: material.name,
-        variantName: variant.grade || 'Osnovni kvalitet',
-        category,
-        subcategory,
-        unit: material.baseUnit || 'KG',
-        stockKg,
-        avgBuyPrice,
-        mktPrice,
-        margin: (mktPrice - avgBuyPrice) * stockKg,
-        zones: stocks.map((row) => ({
-          id: row.id,
-          zone: row.zone,
-          stockKg: toNumber(row.stockKg, 0),
-          avgBuyPrice: toNumber(row.avgBuyPrice, 0),
-          mktPrice: toNumber(row.mktPrice, 0),
-          margin: toNumber(row.margin, 0),
-        })),
-      };
-    });
+    const stocks = material.inventoryStocks || [];
+    const stockKg = stocks.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
+    const positive = stocks.filter((row) => toNumber(row.stockKg, 0) > 0);
+    const positiveKg = positive.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
+    const avgBuyPrice = positiveKg > 0
+      ? positive.reduce((sum, row) => sum + toNumber(row.stockKg, 0) * toNumber(row.avgBuyPrice, 0), 0) / positiveKg
+      : toNumber(material.buyPrice, 0);
+    const mktPrice = toNumber(material.basePrice, 0);
+    const zones = new Map();
+    for (const row of stocks) zones.set(row.zone, (zones.get(row.zone) || 0) + toNumber(row.stockKg, 0));
+    return {
+      materialId: material.id,
+      variantId: null,
+      code: material.code,
+      materialName: material.name,
+      category,
+      categoryId: material.categoryId || material.subcategoryRef?.categoryId || null,
+      unit: material.baseUnit || 'KG',
+      buyPrice: toNumber(material.buyPrice, 0),
+      stockKg,
+      avgBuyPrice,
+      mktPrice,
+      margin: (mktPrice - avgBuyPrice) * stockKg,
+      zones: [...zones].map(([zone, kg]) => ({ zone, stockKg: kg })),
+    };
   });
   res.json({ data: rows });
 });

@@ -22,6 +22,9 @@ const initialForm = {
     name: '',
     email: '',
     password: '',
+    pin: '',
+    hasPin: false,
+    removePin: false,
     role: 'operator',
     companyId: '',
 };
@@ -92,6 +95,9 @@ export default function SystemUsersPage() {
             name: user.name || '',
             email: user.email || '',
             password: '',
+            pin: '',
+            hasPin: Boolean(user.hasPin),
+            removePin: false,
             role: user.role || 'operator',
             companyId: user.companyId || locations[0]?.id || '',
         });
@@ -113,6 +119,12 @@ export default function SystemUsersPage() {
             };
             if (!editing || form.password.trim()) {
                 payload.password = form.password;
+            }
+            if (form.pin.trim()) {
+                if (!/^\d{4,6}$/.test(form.pin.trim())) throw new Error('PIN mora imati 4 do 6 cifara.');
+                payload.pin = form.pin.trim();
+            } else if (form.removePin) {
+                payload.pin = '';
             }
 
             if (editing) {
@@ -214,7 +226,12 @@ export default function SystemUsersPage() {
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td><Badge tone={meta.tone}>{meta.label}</Badge></td>
+                                            <td>
+                                                <div className="row" style={{ gap: 6 }}>
+                                                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                                                    {user.hasPin ? <Badge tone="success">PIN</Badge> : <Badge tone="outline">bez PIN-a</Badge>}
+                                                </div>
+                                            </td>
                                             <td>{user.companyId ? (locationLabelById.get(user.companyId) || user.companyId) : <span className="muted">Sve lokacije</span>}</td>
                                             <td>
                                                 <div className="row" style={{ gap: 2, justifyContent: 'flex-end' }}>
@@ -242,6 +259,27 @@ export default function SystemUsersPage() {
                         </Field>
                         <Field label={editing ? 'Nova lozinka (opciono)' : 'Lozinka'} required={!editing} span="all" hint={editing ? 'Ostavi prazno da lozinka ostane ista.' : undefined}>
                             <input type="password" className="ui-input" autoComplete="new-password" value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} required={!editing} />
+                        </Field>
+                        <Field
+                            label={form.hasPin ? 'Novi PIN za prijavu (opciono)' : 'PIN za prijavu'}
+                            span="all"
+                            hint={form.hasPin ? 'Korisnik već ima PIN. Ostavi prazno da ostane isti.' : '4 do 6 cifara, npr. 1234. Radnik se prijavljuje samo ovim PIN-om.'}
+                        >
+                            <input
+                                className="ui-input font-code"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                maxLength={6}
+                                value={form.pin}
+                                onChange={(e) => setForm((prev) => ({ ...prev, pin: e.target.value.replace(/\D/g, ''), removePin: false }))}
+                                placeholder="npr. 1234"
+                            />
+                            {form.hasPin && (
+                                <label className="row" style={{ gap: 6, marginTop: 8, fontSize: 13 }}>
+                                    <input type="checkbox" checked={form.removePin} onChange={(e) => setForm((prev) => ({ ...prev, removePin: e.target.checked, pin: '' }))} />
+                                    Ukloni PIN (prijava samo emailom)
+                                </label>
+                            )}
                         </Field>
                         <Field label="Uloga" hint={ROLE_META[form.role]?.hint}>
                             <select className="ui-input" value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>

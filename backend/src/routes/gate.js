@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, requireLocation } from '../middleware/auth.js';
 import { applyInbound, applyOutbound } from '../services/stockLedger.js';
 import scaleSignalService from '../services/scaleSignalService.js';
 import { createNotification } from '../services/notificationService.js';
@@ -9,7 +9,8 @@ import { applyContractProgress } from '../services/contractProgress.js';
 
 const router = Router();
 const prisma = new PrismaClient();
-const SCALE_INGEST_TOKEN = process.env.SCALE_INGEST_TOKEN || '';
+// bez navodnika oko vrijednosti: "pametni" navodnik (”) u .env bi inače postao dio tokena i vaga ne bi prošla
+const SCALE_INGEST_TOKEN = String(process.env.SCALE_INGEST_TOKEN || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
 const PENDING_MATERIAL_CODE = 'PENDING-MATERIAL';
 const PENDING_MATERIAL_NAME = 'Nedefinisan materijal (potvrditi prije zatvaranja)';
 
@@ -81,6 +82,8 @@ function isTerminalCancelledOrVoid(status) {
   return s === 'otkazan' || s === 'storniran';
 }
 
+const CLOSED_OR_VOID_STATUSES = ['Zatvoren', 'zatvoren', 'Storniran', 'storniran', 'Otkazan', 'otkazan'];
+
 function isClosedStatus(status) {
   return String(status || '').toLowerCase() === 'zatvoren';
 }
@@ -90,12 +93,11 @@ function isPosCompletedStatus(status) {
 }
 
 async function voidPosTicketInTx(tx, ticket, req) {
+  await claimVoid(tx, ticket.id);
   const net = toNumber(ticket.net, 0);
   if (net > 0) {
-    const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
     await applyOutbound(tx, {
       materialId: ticket.materialId,
-      materialVariantId: ticketVariantId,
       quantityKg: net,
       unitPrice: toNumber(ticket.pricePerKg, 0),
       note: `Storno POS ${ticket.code}`,
@@ -114,12 +116,11 @@ async function voidPosTicketInTx(tx, ticket, req) {
 
 // prodaja na malo (POS_OUT): storno vraća robu na stanje
 async function voidPosOutTicketInTx(tx, ticket, req) {
+  await claimVoid(tx, ticket.id);
   const net = toNumber(ticket.net, 0);
   if (net > 0) {
-    const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
     await applyInbound(tx, {
       materialId: ticket.materialId,
-      materialVariantId: ticketVariantId,
       quantityKg: net,
       unitPrice: toNumber(ticket.pricePerKg, 0),
       note: `Storno prodaje na malo ${ticket.code}`,
@@ -137,12 +138,11 @@ async function voidPosOutTicketInTx(tx, ticket, req) {
 }
 
 async function voidInClosedTicketInTx(tx, ticket, req) {
+  await claimVoid(tx, ticket.id);
   const net = toNumber(ticket.net, 0);
   if (net > 0) {
-    const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
     await applyOutbound(tx, {
       materialId: ticket.materialId,
-      materialVariantId: ticketVariantId,
       quantityKg: net,
       unitPrice: toNumber(ticket.pricePerKg, 0),
       note: `Storno IN weigh ticket ${ticket.code}`,
@@ -165,12 +165,11 @@ async function voidInClosedTicketInTx(tx, ticket, req) {
 }
 
 async function voidOutClosedTicketInTx(tx, ticket, req) {
+  await claimVoid(tx, ticket.id);
   const net = toNumber(ticket.net, 0);
   if (net > 0) {
-    const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
     await applyInbound(tx, {
       materialId: ticket.materialId,
-      materialVariantId: ticketVariantId,
       quantityKg: net,
       unitPrice: toNumber(ticket.pricePerKg, 0),
       note: `Storno OUT weigh ticket ${ticket.code}`,
@@ -186,6 +185,15 @@ async function voidOutClosedTicketInTx(tx, ticket, req) {
     data: { status: 'Storniran' },
     include: { supplier: true, material: true },
   });
+}
+
+// dva storna istog vaganja u isto vrijeme bi dvaput vratila stanje
+async function claimVoid(tx, ticketId) {
+  const claimed = await tx.weighTicket.updateMany({
+    where: { id: ticketId, status: { notIn: ['Storniran', 'storniran', 'Otkazan', 'otkazan'] } },
+    data: { status: 'Storniran' },
+  });
+  if (claimed.count === 0) throw new Error('Vaganje je već stornirano.');
 }
 
 function uniqueCode(prefix) {
@@ -225,37 +233,6 @@ async function resolveMaterialIdOrPending(materialId) {
     select: { id: true },
   });
   return createdPending.id;
-}
-
-async function resolveMaterialVariantId(tx, materialId, preferredVariantId = null) {
-  const preferred = String(preferredVariantId || '').trim();
-  if (preferred) return preferred;
-  const normalizedMaterialId = String(materialId || '').trim();
-  if (!normalizedMaterialId) return null;
-
-  const existing = await tx.materialVariant.findFirst({
-    where: { materialId: normalizedMaterialId },
-    orderBy: { id: 'asc' },
-    select: { id: true },
-  });
-  if (existing?.id) return existing.id;
-
-  const material = await tx.material.findUnique({
-    where: { id: normalizedMaterialId },
-    select: { buyPrice: true },
-  });
-
-  const created = await tx.materialVariant.create({
-    data: {
-      materialId: normalizedMaterialId,
-      grade: 'Osnovni kvalitet',
-      condition: 'Standard',
-      buyPrice: toNumber(material?.buyPrice, 0),
-      chemicalData: {},
-    },
-    select: { id: true },
-  });
-  return created.id;
 }
 
 function assertContractDirection(contract, ticketType) {
@@ -440,6 +417,31 @@ router.put('/announcements/:id', async (req, res) => {
   res.json({ data });
 });
 
+// Istorija za prijedloge pri kucanju (kao komitenti): prevoznici, vozači sa zadnjim dokumentom, dokumenti, tablice.
+router.get('/history', async (req, res) => {
+  const rows = await prisma.weighTicket.findMany({
+    where: scopedWhere(req),
+    select: { plate: true, driver: true, carrier: true, sellerDocument: true },
+    orderBy: { createdAt: 'desc' },
+    take: 5000,
+  });
+  const uniq = (values) => [...new Set(values.map((v) => String(v || '').trim()).filter((v) => v && v !== 'N/A'))].slice(0, 1000);
+  const drivers = new Map();
+  for (const row of rows) {
+    const name = String(row.driver || '').trim();
+    if (!name || drivers.has(name.toLowerCase())) continue;
+    drivers.set(name.toLowerCase(), { name, document: row.sellerDocument || '', carrier: row.carrier || '', plate: row.plate || '' });
+  }
+  res.json({
+    data: {
+      carriers: uniq(rows.map((r) => r.carrier)),
+      documents: uniq(rows.map((r) => r.sellerDocument)),
+      plates: uniq(rows.map((r) => r.plate)),
+      drivers: [...drivers.values()].slice(0, 1000),
+    },
+  });
+});
+
 router.get('/tickets', async (req, res) => {
   const limit = Number(req.query?.limit);
   const data = await prisma.weighTicket.findMany({
@@ -465,7 +467,7 @@ router.get('/tickets/:id', async (req, res) => {
   res.json({ data });
 });
 
-router.post('/tickets', async (req, res) => {
+router.post('/tickets', requireLocation, async (req, res) => {
   const code = uniqueCode('W');
   const { supplierId, materialId, ...rest } = req.body;
   const resolvedMaterialId = await resolveMaterialIdOrPending(materialId);
@@ -497,15 +499,29 @@ router.post('/tickets', async (req, res) => {
   res.status(201).json({ data });
 });
 
+// Polja koja se smiju mijenjati uvijek (i na zatvorenom vaganju) i ona koja utiču na stanje/narudžbu.
+const TICKET_INFO_FIELDS = ['plate', 'driver', 'carrier', 'sellerDocument'];
+const TICKET_BOOKED_FIELDS = ['supplierId', 'materialId', 'contractId', 'pricePerKg', 'gross', 'tare', 'net', 'total', 'packagingDetails'];
+
 router.put('/tickets/:id', async (req, res) => {
   const existing = await prisma.weighTicket.findFirst({
     where: { id: req.params.id, ...scopedWhere(req) },
-    select: { id: true },
+    select: { id: true, status: true },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+  const body = req.body || {};
+  // zatvoreno vaganje je već knjiženo: promjena neta/materijala/narudžbe bi razbila stanje i storno
+  const locked = isWeighLocked(existing);
+  const changes = {};
+  for (const key of TICKET_INFO_FIELDS) if (body[key] !== undefined) changes[key] = body[key];
+  for (const key of TICKET_BOOKED_FIELDS) {
+    if (body[key] === undefined) continue;
+    if (locked) return res.status(400).json({ error: 'Vaganje je zatvoreno. Količina, materijal, komitent i narudžba se više ne mijenjaju — koristi storno pa novo vaganje.' });
+    changes[key] = body[key];
+  }
   const data = await prisma.weighTicket.update({
     where: { id: req.params.id },
-    data: req.body,
+    data: changes,
     include: { supplier: true, material: true },
   });
   res.json({ data });
@@ -648,60 +664,65 @@ router.post('/walk-in/void-group', async (req, res) => {
   }
 });
 
+// Zatvoreno/stornirano/otkazano vaganje se više ne mjeri; do tada je ponovno vaganje dozvoljeno (npr. dodatna kilaža).
+const LOCKED_WEIGH_ERROR = 'Vaganje je zatvoreno ili stornirano — mjerenje se više ne može mijenjati.';
+function isWeighLocked(ticket) {
+  return ['zatvoren', 'storniran', 'otkazan'].includes(String(ticket?.status || '').toLowerCase());
+}
+
+function packagingDetailsKg(details) {
+  return (Array.isArray(details) ? details : []).reduce((sum, line) => sum + Math.max(0, toNumber(line?.kg, 0)), 0);
+}
+
 router.post('/tickets/:id/first-weigh', async (req, res) => {
   const existing = await prisma.weighTicket.findFirst({
     where: { id: req.params.id, ...scopedWhere(req) },
-    select: { id: true, type: true, gross: true, tare: true },
+    select: { id: true, type: true, gross: true, tare: true, status: true, pricePerKg: true, packagingDetails: true },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+  if (isWeighLocked(existing)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const measuredWeight = toNumber(req.body.weight, NaN);
   const isOutbound = existing.type === 'OUT';
+  // OUT: prvo tara, IN: prvo bruto
+  const field = isOutbound ? 'tare' : 'gross';
+  const value = toNumber(req.body[field], measuredWeight);
+  if (!Number.isFinite(value) || value <= 0) {
+    return res.status(400).json({ error: `Valid ${field} is required for ${isOutbound ? 'OUT' : 'IN'} first weigh` });
+  }
 
-  if (isOutbound) {
-    if (toNumber(existing.tare, 0) > 0) {
-      return res.status(400).json({ error: 'Tara already captured for this ticket' });
-    }
-    const tare = toNumber(req.body.tare, measuredWeight);
-    if (!Number.isFinite(tare) || tare <= 0) {
-      return res.status(400).json({ error: 'Valid tare is required for OUT first weigh' });
-    }
-    const data = await prisma.weighTicket.update({
-      where: { id: req.params.id },
-      data: {
-        tare,
-        date: req.body.date ? new Date(req.body.date) : new Date(),
-        status: req.body.status || 'Tara završena',
-      },
-      include: { supplier: true, material: true },
+  const data = {
+    [field]: value,
+    status: req.body.status || (isOutbound ? 'Tara završena' : 'Bruto završeno'),
+  };
+  // datum = prvo mjerenje; ponovno vaganje ga ne pomjera
+  if (!(toNumber(existing[field], 0) > 0)) data.date = req.body.date ? new Date(req.body.date) : new Date();
+  // ako je i 2. mjerenje već urađeno, neto se preračunava (ambalaža ostaje sačuvana)
+  const gross = isOutbound ? toNumber(existing.gross, 0) : value;
+  const tare = isOutbound ? value : toNumber(existing.tare, 0);
+  if ((isOutbound ? gross : tare) > 0) {
+    const net = Math.max(0, gross - tare - packagingDetailsKg(existing.packagingDetails));
+    Object.assign(data, {
+      net,
+      total: net * toNumber(existing.pricePerKg, 0),
+      status: req.body.status || 'Čeka zatvaranje',
     });
-    return res.json({ data });
   }
 
-  if (toNumber(existing.gross, 0) > 0) {
-    return res.status(400).json({ error: 'Gross already captured for this ticket' });
-  }
-  const gross = toNumber(req.body.gross, measuredWeight);
-  if (!Number.isFinite(gross) || gross <= 0) {
-    return res.status(400).json({ error: 'Valid gross is required for IN first weigh' });
-  }
-  const data = await prisma.weighTicket.update({
+  const updated = await prisma.weighTicket.update({
     where: { id: req.params.id },
-    data: {
-      gross,
-      date: req.body.date ? new Date(req.body.date) : new Date(),
-      status: req.body.status || 'Bruto završeno',
-    },
+    data,
     include: { supplier: true, material: true },
   });
-  return res.json({ data });
+  return res.json({ data: updated });
 });
 
 router.post('/tickets/:id/inspection', async (req, res) => {
   const existing = await prisma.weighTicket.findFirst({
     where: { id: req.params.id, ...scopedWhere(req) },
-    select: { id: true },
+    select: { id: true, status: true },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
+  if (isWeighLocked(existing)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const data = await prisma.weighTicket.update({
     where: { id: req.params.id },
     data: {
@@ -716,6 +737,7 @@ router.post('/tickets/:id/inspection', async (req, res) => {
 router.post('/tickets/:id/second-weigh', async (req, res) => {
   const current = await prisma.weighTicket.findFirst({ where: { id: req.params.id, ...scopedWhere(req) } });
   if (!current) return res.status(404).json({ error: 'Not found' });
+  if (isWeighLocked(current)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const isOutbound = current.type === 'OUT';
   const packagingLines = Array.isArray(req.body.packagingLines)
     ? req.body.packagingLines
@@ -737,9 +759,6 @@ router.post('/tickets/:id/second-weigh', async (req, res) => {
     if (tare <= 0) {
       return res.status(400).json({ error: 'For OUT flow, first weigh must be tare' });
     }
-    if (gross > 0) {
-      return res.status(400).json({ error: 'Gross already captured for this OUT ticket' });
-    }
     gross = toNumber(req.body.gross, measuredWeight);
     if (!Number.isFinite(gross) || gross <= 0) {
       return res.status(400).json({ error: 'Valid gross is required for OUT second weigh' });
@@ -747,9 +766,6 @@ router.post('/tickets/:id/second-weigh', async (req, res) => {
   } else {
     if (gross <= 0) {
       return res.status(400).json({ error: 'For IN flow, first weigh must be gross' });
-    }
-    if (tare > 0) {
-      return res.status(400).json({ error: 'Tare already captured for this IN ticket' });
     }
     tare = toNumber(req.body.tare, measuredWeight);
     if (!Number.isFinite(tare) || tare <= 0) {
@@ -792,13 +808,24 @@ router.post('/tickets/:id/close', async (req, res) => {
       error.status = status;
       throw error;
     };
+    let didClose = false;
     const data = await prisma.$transaction(async (tx) => {
-      if (String(ticket.status || '').toLowerCase() === 'zatvoren') {
-        return tx.weighTicket.findUnique({
+      // Samo jedan zahtjev smije zatvoriti tiket: dupli klik ili dva računara su ranije dvaput skidali stanje i narudžbu.
+      const claimed = await tx.weighTicket.updateMany({
+        where: { id: req.params.id, status: { notIn: [...CLOSED_OR_VOID_STATUSES] } },
+        data: { status: 'Zatvoren' },
+      });
+      if (claimed.count === 0) {
+        const current = await tx.weighTicket.findUnique({
           where: { id: req.params.id },
           include: { supplier: true, material: true },
         });
+        if (!isClosedStatus(current?.status)) fail('Vaganje je otkazano ili stornirano i ne može se zatvoriti.');
+        return current;
       }
+      didClose = true;
+      // svježi podaci iz baze (neto/materijal), ne ono što je pročitano prije transakcije
+      const ticket = await tx.weighTicket.findUnique({ where: { id: req.params.id }, include: { material: true } });
 
       // narudžba: sa tiketa, a ako je nema, iz zahtjeva
       const contractId = ticket.contractId || req.body.contractId || null;
@@ -806,7 +833,7 @@ router.post('/tickets/:id/close', async (req, res) => {
       const closed = await tx.weighTicket.update({
         where: { id: req.params.id },
         data: {
-          status: req.body.status || 'Zatvoren',
+          status: 'Zatvoren',
           ...(contractId && !ticket.contractId ? { contractId } : {}),
         },
         include: { supplier: true, material: true },
@@ -826,11 +853,18 @@ router.post('/tickets/:id/close', async (req, res) => {
       }
 
       // provjera smjera narudžbe (BUY = IN, SELL = OUT)
+      let contract = null;
       if (contractId && !isPos) {
-        const contract = await tx.contract.findUnique({ where: { id: contractId } });
+        contract = await tx.contract.findUnique({ where: { id: contractId }, include: { items: true } });
         if (!contract) fail('Narudžba nije pronađena.');
         assertContractDirection(contract, ticket.type);
       }
+      // bez ovoga se narudžba tiho ne umanji kad materijal na vagi nije stavka narudžbe
+      const assertOnContract = (materialId, name) => {
+        if (contract && contract.qtyMode !== 'TOTAL' && !contract.items.some((i) => i.materialId === materialId)) {
+          fail(`Materijal "${name || 'odabrani'}" nije na narudžbi ${contract.code}. Odaberi materijal sa narudžbe ili skini narudžbu sa vaganja.`);
+        }
+      };
 
       if (net > 0 && !isPos) {
         const buyPrice = toNumber(ticket.pricePerKg, 0);
@@ -844,7 +878,6 @@ router.post('/tickets/:id/close', async (req, res) => {
             ? req.body.outboundLines
                 .map((line) => ({
                   materialId: String(line?.materialId || '').trim(),
-                  materialVariantId: line?.materialVariantId || null,
                   quantityKg: toNumber(line?.quantityKg, 0),
                 }))
                 .filter((line) => line.materialId && line.quantityKg > 0)
@@ -856,10 +889,9 @@ router.post('/tickets/:id/close', async (req, res) => {
               fail(`Outbound split total (${splitTotal}) must match measured net (${net})`);
             }
             for (const line of outboundLines) {
-              const lineVariantId = await resolveMaterialVariantId(tx, line.materialId, line.materialVariantId);
+              assertOnContract(line.materialId);
               await applyOutbound(tx, {
                 materialId: line.materialId,
-                materialVariantId: lineVariantId,
                 quantityKg: line.quantityKg,
                 unitPrice: buyPrice,
                 note: `Auto OUT split from weigh ticket ${ticket.code}`,
@@ -871,10 +903,9 @@ router.post('/tickets/:id/close', async (req, res) => {
               await applyContractProgress(tx, contractId, line.materialId, line.quantityKg, 1);
             }
           } else {
-            const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
+            assertOnContract(ticket.materialId, ticket.material?.name);
             await applyOutbound(tx, {
               materialId: ticket.materialId,
-              materialVariantId: ticketVariantId,
               quantityKg: net,
               unitPrice: buyPrice,
               note: `Auto OUT from weigh ticket ${ticket.code}`,
@@ -886,8 +917,8 @@ router.post('/tickets/:id/close', async (req, res) => {
             await applyContractProgress(tx, contractId, ticket.materialId, net, 1);
           }
         } else {
+          assertOnContract(ticket.materialId, ticket.material?.name);
           const lotCode = uniqueCode('LOT');
-          const ticketVariantId = await resolveMaterialVariantId(tx, ticket.materialId);
           await tx.lot.create({
             data: {
               code: lotCode,
@@ -904,7 +935,6 @@ router.post('/tickets/:id/close', async (req, res) => {
           });
           await applyInbound(tx, {
             materialId: ticket.materialId,
-            materialVariantId: ticketVariantId,
             quantityKg: net,
             unitPrice: buyPrice,
             note: `Auto IN from weigh ticket ${ticket.code}`,
@@ -918,6 +948,7 @@ router.post('/tickets/:id/close', async (req, res) => {
       }
       return closed;
     });
+    if (!didClose) return res.json({ data });
 
     await emitNotificationSafe({
       type: 'ticket_ready_for_print',
@@ -992,7 +1023,7 @@ router.put('/trucks/:plate', async (req, res) => {
   res.json({ data });
 });
 
-router.post('/walk-in/batch', async (req, res) => {
+router.post('/walk-in/batch', requireLocation, async (req, res) => {
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   if (!lines.length) {
     return res.status(400).json({ error: 'Navedi barem jednu stavku (lines).' });
@@ -1045,10 +1076,8 @@ router.post('/walk-in/batch', async (req, res) => {
           include: { material: true },
         });
         if (net > 0) {
-          const ticketVariantId = await resolveMaterialVariantId(tx, created.materialId);
           await applyInbound(tx, {
             materialId: created.materialId,
-            materialVariantId: ticketVariantId,
             quantityKg: net,
             unitPrice: pricePerKg,
             note: `Auto IN from walk-in ticket ${created.code} (list ${slipGroupId})`,
@@ -1093,7 +1122,7 @@ router.post('/walk-in/batch', async (req, res) => {
  * Prodaja na malo — kao direktan otkup, ali roba IZLAZI sa stanja.
  * Kilaža se upisuje ručno (bez vage). Body: { buyer, buyerDocument?, date?, lines: [{ materialId, qtyKg, pricePerKg }] }
  */
-router.post('/retail-sale/batch', async (req, res) => {
+router.post('/retail-sale/batch', requireLocation, async (req, res) => {
   const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
   if (!lines.length) {
     return res.status(400).json({ error: 'Navedi barem jednu stavku.' });
@@ -1139,11 +1168,9 @@ router.post('/retail-sale/batch', async (req, res) => {
           },
           include: { material: true },
         });
-        const ticketVariantId = await resolveMaterialVariantId(tx, created.materialId);
         try {
           await applyOutbound(tx, {
             materialId: created.materialId,
-            materialVariantId: ticketVariantId,
             quantityKg: qty,
             unitPrice: pricePerKg,
             note: `Prodaja na malo ${created.code} (list ${slipGroupId})`,
@@ -1199,7 +1226,7 @@ router.post('/retail-sale/void-group', async (req, res) => {
   }
 });
 
-router.post('/walk-in', async (req, res) => {
+router.post('/walk-in', requireLocation, async (req, res) => {
   const code = uniqueCode('W');
   const materialId = String(req.body.materialId || '').trim();
   if (!materialId) {
@@ -1237,10 +1264,8 @@ router.post('/walk-in', async (req, res) => {
     });
 
     if (net > 0) {
-      const ticketVariantId = await resolveMaterialVariantId(tx, created.materialId);
       await applyInbound(tx, {
         materialId: created.materialId,
-        materialVariantId: ticketVariantId,
         quantityKg: net,
         unitPrice: pricePerKg,
         note: `Auto IN from walk-in ticket ${created.code}`,

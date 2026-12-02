@@ -14,7 +14,7 @@ export async function loadStockByMaterial() {
 }
 
 /**
- * Raspoloživo za izlaz po materijalu — ista logika kao backend (prva varijanta materijala, zona DEFAULT).
+ * Raspoloživo za izlaz po materijalu — ista logika kao backend (sve varijante materijala, zona DEFAULT).
  * Vraća Map(materialId → { sellable, total }).
  */
 export async function loadSellableStockByMaterial() {
@@ -30,11 +30,10 @@ export async function loadSellableStockByMaterial() {
     });
     const result = new Map();
     byMaterial.forEach((entry, materialId) => {
-        const realVariants = entry.variants.filter((v) => v.variantId).sort((a, b) => String(a.variantId).localeCompare(String(b.variantId)));
-        const first = realVariants[0];
-        const sellable = first
-            ? (first.zones || []).filter((z) => z.zone === 'DEFAULT').reduce((sum, z) => sum + toNum(z.stockKg), 0)
-            : 0;
+        const sellable = entry.variants
+            .flatMap((v) => v.zones || [])
+            .filter((z) => z.zone === 'DEFAULT')
+            .reduce((sum, z) => sum + toNum(z.stockKg), 0);
         result.set(materialId, { sellable, total: entry.total });
     });
     return result;

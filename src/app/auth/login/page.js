@@ -1,24 +1,79 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Boxes, ClipboardList, Lock, Mail, Scale } from 'lucide-react';
+import { ArrowRight, Boxes, ClipboardList, Delete, KeyRound, Lock, Mail, Scale } from 'lucide-react';
 import api from '@/lib/api';
 import { saveAuthSession } from '@/lib/authStorage';
+import { revealIn, shake } from '@/lib/motion';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
 import styles from '../auth.module.css';
 
+const PIN_MAX = 6;
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'];
+
 export default function LoginPage() {
     const router = useRouter();
+    // radnici se prijavljuju PIN-om; email + lozinka ostaje za administratora
+    const [mode, setMode] = useState('pin');
+    const [pin, setPin] = useState('');
     const [formData, setFormData] = useState({ email: '', password: '' });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const cardRef = useRef(null);
+    const dotsRef = useRef(null);
 
-    const handleChange = (e) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
+    useEffect(() => {
+        revealIn(cardRef.current?.children);
+    }, [mode]);
+
+    const finish = (data) => {
+        saveAuthSession(data);
+        router.push('/');
     };
+
+    const submitPin = useCallback(async (value) => {
+        if (loading) return;
+        if (value.length < 4) {
+            setError('PIN ima najmanje 4 cifre.');
+            shake(dotsRef.current);
+            return;
+        }
+        setLoading(true);
+        setError('');
+        try {
+            const res = await api.post('/auth/pin-login', { pin: value });
+            finish(res.data);
+        } catch (err) {
+            setError(err.response?.data?.error || 'Prijava nije uspjela. Pokušaj ponovo.');
+            setPin('');
+            shake(dotsRef.current);
+        } finally {
+            setLoading(false);
+        }
+    }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const pressKey = useCallback((key) => {
+        setError('');
+        if (key === 'back') return setPin((p) => p.slice(0, -1));
+        if (key === 'clear') return setPin('');
+        setPin((p) => (p.length >= PIN_MAX ? p : p + key));
+    }, []);
+
+    // tastatura računara: cifre, Backspace, Enter
+    useEffect(() => {
+        if (mode !== 'pin') return undefined;
+        const onKey = (e) => {
+            if (/^\d$/.test(e.key)) pressKey(e.key);
+            else if (e.key === 'Backspace') pressKey('back');
+            else if (e.key === 'Escape') pressKey('clear');
+            else if (e.key === 'Enter') submitPin(pin);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [mode, pin, pressKey, submitPin]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -26,8 +81,7 @@ export default function LoginPage() {
         setError('');
         try {
             const res = await api.post('/auth/login', formData);
-            saveAuthSession(res.data);
-            router.push('/');
+            finish(res.data);
         } catch (err) {
             setError(err.response?.data?.error || 'Neuspješna prijava. Provjerite podatke.');
         } finally {
@@ -57,29 +111,72 @@ export default function LoginPage() {
             </aside>
 
             <main className={styles.formPanel}>
-                <div className={styles.authCard}>
-                    <h1 className={styles.title}>Prijava</h1>
-                    <p className={styles.subtitle}>Dobrodošli nazad. Unesite svoje podatke.</p>
+                <div className={styles.authCard} ref={cardRef}>
+                    {mode === 'pin' ? (
+                        <>
+                            <h1 className={styles.title}>Prijava</h1>
+                            <p className={styles.subtitle}>Ukucaj svoj PIN.</p>
 
-                    {error && <Alert tone="danger" style={{ marginBottom: 16 }}>{error}</Alert>}
+                            <div ref={dotsRef} className={styles.pinDots} aria-live="polite" aria-label={`Uneseno ${pin.length} cifara`}>
+                                {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
+                                    <span key={i} className={styles.pinDot} data-filled={i < pin.length} />
+                                ))}
+                            </div>
 
-                    <form onSubmit={handleSubmit} className="stack" style={{ gap: 16 }}>
-                        <Field label="Email adresa" required htmlFor="login-email">
-                            <div className="ui-input-icon">
-                                <Mail size={15} />
-                                <input id="login-email" className="ui-input lg" name="email" type="email" autoComplete="username" value={formData.email} onChange={handleChange} required autoFocus />
+                            {error && <Alert tone="danger" style={{ marginBottom: 14 }}>{error}</Alert>}
+
+                            <div className={styles.pinPad}>
+                                {KEYS.map((key) => (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        className={styles.pinKey}
+                                        data-kind={key.length > 1 ? 'action' : 'digit'}
+                                        onClick={() => pressKey(key)}
+                                        disabled={loading}
+                                        aria-label={key === 'back' ? 'Obriši zadnju cifru' : key === 'clear' ? 'Obriši sve' : key}
+                                    >
+                                        {key === 'back' ? <Delete size={22} /> : key === 'clear' ? 'C' : key}
+                                    </button>
+                                ))}
                             </div>
-                        </Field>
-                        <Field label="Lozinka" required htmlFor="login-password">
-                            <div className="ui-input-icon">
-                                <Lock size={15} />
-                                <input id="login-password" className="ui-input lg" name="password" type="password" autoComplete="current-password" value={formData.password} onChange={handleChange} required />
-                            </div>
-                        </Field>
-                        <Button type="submit" size="lg" block iconRight={ArrowRight} disabled={loading} style={{ marginTop: 6 }}>
-                            {loading ? 'Prijava...' : 'Prijavi se'}
-                        </Button>
-                    </form>
+
+                            <Button size="lg" block iconRight={ArrowRight} disabled={loading || pin.length < 4} onClick={() => submitPin(pin)} style={{ marginTop: 16 }}>
+                                {loading ? 'Prijava...' : 'Prijavi se'}
+                            </Button>
+                            <button type="button" className={styles.switchLink} onClick={() => { setMode('email'); setError(''); }}>
+                                <Mail size={14} /> Prijava emailom i lozinkom
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <h1 className={styles.title}>Prijava emailom</h1>
+                            <p className={styles.subtitle}>Za administratora i korisnike bez PIN-a.</p>
+
+                            {error && <Alert tone="danger" style={{ marginBottom: 16 }}>{error}</Alert>}
+
+                            <form onSubmit={handleSubmit} className="stack" style={{ gap: 16 }}>
+                                <Field label="Email adresa" required htmlFor="login-email">
+                                    <div className="ui-input-icon">
+                                        <Mail size={15} />
+                                        <input id="login-email" className="ui-input lg" name="email" type="email" autoComplete="username" value={formData.email} onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))} required autoFocus />
+                                    </div>
+                                </Field>
+                                <Field label="Lozinka" required htmlFor="login-password">
+                                    <div className="ui-input-icon">
+                                        <Lock size={15} />
+                                        <input id="login-password" className="ui-input lg" name="password" type="password" autoComplete="current-password" value={formData.password} onChange={(e) => setFormData((p) => ({ ...p, password: e.target.value }))} required />
+                                    </div>
+                                </Field>
+                                <Button type="submit" size="lg" block iconRight={ArrowRight} disabled={loading} style={{ marginTop: 6 }}>
+                                    {loading ? 'Prijava...' : 'Prijavi se'}
+                                </Button>
+                            </form>
+                            <button type="button" className={styles.switchLink} onClick={() => { setMode('pin'); setError(''); }}>
+                                <KeyRound size={14} /> Prijava PIN-om
+                            </button>
+                        </>
+                    )}
                 </div>
             </main>
         </div>

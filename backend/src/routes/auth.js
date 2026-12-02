@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { createHmac } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
 import { authMiddleware, JWT_SECRET } from '../middleware/auth.js';
@@ -15,12 +16,46 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
+// PIN se čuva kao HMAC sa tajnim ključem servera: može se tražiti po PIN-u, a iz same baze se ne može pogoditi.
+function pinDigest(pin) {
+  return createHmac('sha256', JWT_SECRET).update(`pin:${pin}`).digest('hex');
+}
+
+function parsePin(value) {
+  const pin = String(value ?? '').trim();
+  if (!pin) return null;
+  if (!/^\d{4,6}$/.test(pin)) {
+    const error = new Error('PIN mora imati 4 do 6 cifara.');
+    error.status = 400;
+    throw error;
+  }
+  return pin;
+}
+
+// Zaštita od pogađanja PIN-a: 5 pogrešnih po uređaju / 5 min, i 50 ukupno / 10 min.
+const pinFailures = new Map();
+function pinBlocked(key) {
+  const now = Date.now();
+  for (const [k, v] of pinFailures) if (v.until < now) pinFailures.delete(k);
+  return (pinFailures.get(key)?.count || 0) >= 5 || (pinFailures.get('*')?.count || 0) >= 50;
+}
+function notePinFailure(key) {
+  const now = Date.now();
+  const bump = (k, ms) => {
+    const entry = pinFailures.get(k);
+    pinFailures.set(k, entry && entry.until > now ? { ...entry, count: entry.count + 1 } : { count: 1, until: now + ms });
+  };
+  bump(key, 5 * 60 * 1000);
+  bump('*', 10 * 60 * 1000);
+}
+
 function toAuthUser(user, activeCompanyId = null) {
   return {
     id: user.id,
     name: user.name,
     email: user.email,
     role: user.role,
+    hasPin: Boolean(user.pinHash),
     companyId: user.companyId || null,
     company: user.company || null,
     activeCompanyId: activeCompanyId || user.companyId || null,
@@ -63,6 +98,44 @@ router.post('/login', async (req, res) => {
     user: toAuthUser(user),
   });
 });
+
+router.post('/pin-login', async (req, res) => {
+  const pin = String(req.body?.pin || '').trim();
+  const clientKey = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unknown';
+  if (pinBlocked(clientKey)) {
+    return res.status(429).json({ error: 'Previše pogrešnih pokušaja. Sačekaj par minuta pa pokušaj ponovo.' });
+  }
+  if (!/^\d{4,6}$/.test(pin)) {
+    return res.status(400).json({ error: 'Unesi PIN (4 do 6 cifara).' });
+  }
+  const user = await prisma.user.findUnique({
+    where: { pinHash: pinDigest(pin) },
+    include: { company: { select: { id: true, code: true, name: true } } },
+  });
+  if (!user) {
+    notePinFailure(clientKey);
+    return res.status(401).json({ error: 'Pogrešan PIN.' });
+  }
+  res.json({
+    accessToken: signAccessToken(user),
+    refreshToken: signRefreshToken(user),
+    user: toAuthUser(user),
+  });
+});
+
+// PIN je jedinstven jer se prijava radi samo PIN-om
+async function pinUpdate(pinValue, userId = null) {
+  const pin = parsePin(pinValue);
+  if (!pin) return { pinHash: null };
+  const pinHash = pinDigest(pin);
+  const owner = await prisma.user.findUnique({ where: { pinHash }, select: { id: true } });
+  if (owner && owner.id !== userId) {
+    const error = new Error('Taj PIN već koristi drugi korisnik. Odaberi drugi.');
+    error.status = 400;
+    throw error;
+  }
+  return { pinHash };
+}
 
 router.post('/register', async (req, res) => {
   const { name, email, password, role = 'operator', companyId } = req.body;
@@ -127,9 +200,15 @@ router.post('/users', authMiddleware, requireAdmin, async (req, res) => {
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) return res.status(400).json({ error: 'Email already registered' });
+  let pinData = {};
+  try {
+    pinData = req.body.pin ? await pinUpdate(req.body.pin) : {};
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
+  }
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({
-    data: { name, email, passwordHash, role: normalizedRole, companyId: companyId || null },
+    data: { name, email, passwordHash, role: normalizedRole, companyId: companyId || null, ...pinData },
     include: { company: { select: { id: true, code: true, name: true } } },
   });
   return res.status(201).json({ data: toAuthUser(user) });
@@ -180,6 +259,14 @@ router.put('/users/:id', authMiddleware, requireAdmin, async (req, res) => {
   }
   if (password !== undefined && String(password).trim()) {
     data.passwordHash = await bcrypt.hash(String(password), 10);
+  }
+  // pin: '' briše PIN, undefined ga ne dira
+  if (req.body.pin !== undefined) {
+    try {
+      Object.assign(data, await pinUpdate(req.body.pin, req.params.id));
+    } catch (error) {
+      return res.status(error.status || 400).json({ error: error.message });
+    }
   }
 
   const user = await prisma.user.update({

@@ -25,8 +25,8 @@ export default function ProjectDetailsPage() {
             <div style={{ background: 'white', padding: '2rem', borderRadius: '8px', marginTop: '1rem' }}>
                 <p><strong>Budget:</strong> {project.budget}</p>
                 <p><strong>Status:</strong> {project.status}</p>
-                <p><strong>Start Date:</strong> {project.startDate ? new Date(project.startDate).toLocaleDateString() : 'N/A'}</p>
-                <p><strong>End Date:</strong> {project.endDate ? new Date(project.endDate).toLocaleDateString() : 'N/A'}</p>
+                <p><strong>Start Date:</strong> {project.startDate ? new Date(project.startDate).toLocaleDateString('de-DE') : 'N/A'}</p>
+                <p><strong>End Date:</strong> {project.endDate ? new Date(project.endDate).toLocaleDateString('de-DE') : 'N/A'}</p>
             </div>
         </div>
     );

@@ -12,7 +12,7 @@ import Alert from '@/components/UI/Alert';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge } from '@/components/UI/Badge';
 import { fmtDateTime, fmtMoney, fmtNum } from '@/lib/format';
-import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import { formatPickedMaterial, normalizeApiList, pickedMaterialName, resolveBackendMaterial } from '@/lib/materialsAdapter';
 
 function localYmd(d = new Date()) {
     const y = d.getFullYear();
@@ -106,7 +106,7 @@ export default function WalkInPOS() {
             id: `${Date.now()}-${Math.random()}`,
             materialId: backendMaterial.id,
             materialCode: backendMaterial.code,
-            materialName: backendMaterial.name,
+            materialName: pickedMaterialName(selectedMaterial, backendMaterial),
             label: formatPickedMaterial(selectedMaterial),
             weightKg: parsedWeight,
             pricePerKg: parsedPrice,
@@ -142,10 +142,10 @@ export default function WalkInPOS() {
                 <td>${idx + 1}.</td>
                 <td>${htmlEscape(row.materialName || row.materialCode || '-')}</td>
                 <td>Kg</td>
-                <td>${Number(row.weightKg || 0).toLocaleString()}</td>
-                <td>${Number(row.weightKg || 0).toLocaleString()}</td>
-                <td>${Number(row.pricePerKg || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td>${Number(row.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td>${Number(row.weightKg || 0).toLocaleString('de-DE')}</td>
+                <td>${Number(row.weightKg || 0).toLocaleString('de-DE')}</td>
+                <td>${Number(row.pricePerKg || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td>${Number(row.total || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
             </tr>
         `).join('');
         const grandTotal = normalizedItems.reduce((sum, row) => sum + Number(row.total || 0), 0);
@@ -180,7 +180,7 @@ export default function WalkInPOS() {
                     <div style="font-size:14px;font-weight:700;">MILKUS d.o.o. PALE</div>
                     <div class="title">ULAZ ROBE</div>
                     <div class="meta">
-                      Datum: ${htmlEscape(issuedAt.toLocaleDateString())}<br/>
+                      Datum: ${htmlEscape(issuedAt.toLocaleDateString('de-DE'))}<br/>
                       № ${htmlEscape(slipNo || `POS-${Date.now().toString().slice(-6)}`)}
                     </div>
                   </div>
@@ -202,7 +202,7 @@ export default function WalkInPOS() {
                       ${rowsHtml}
                     </tbody>
                   </table>
-                  <div class="sum">UKUPNO: ${Number(grandTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KM</div>
+                  <div class="sum">UKUPNO: ${Number(grandTotal || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KM</div>
                   <div class="foot">
                     <div class="box">Kontrolisao:</div>
                     <div class="box">Primio: ${htmlEscape(doc || '')}</div>

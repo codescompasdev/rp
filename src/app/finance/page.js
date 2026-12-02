@@ -16,8 +16,8 @@ export default function FinancePage() {
                                 <td style={{ fontSize: '11px' }}>{e.account}</td>
                                 <td style={{ fontSize: '11px' }}>{e.desc}</td>
                                 <td className="font-mono">{e.ref}</td>
-                                <td className="font-mono" style={{ textAlign: 'right', color: e.debit > 0 ? 'var(--text-color)' : 'var(--text-muted)' }}>{e.debit > 0 ? e.debit.toLocaleString() : ''}</td>
-                                <td className="font-mono" style={{ textAlign: 'right', color: e.credit > 0 ? 'var(--text-color)' : 'var(--text-muted)' }}>{e.credit > 0 ? e.credit.toLocaleString() : ''}</td>
+                                <td className="font-mono" style={{ textAlign: 'right', color: e.debit > 0 ? 'var(--text-color)' : 'var(--text-muted)' }}>{e.debit > 0 ? e.debit.toLocaleString('de-DE') : ''}</td>
+                                <td className="font-mono" style={{ textAlign: 'right', color: e.credit > 0 ? 'var(--text-color)' : 'var(--text-muted)' }}>{e.credit > 0 ? e.credit.toLocaleString('de-DE') : ''}</td>
                             </tr>
                         ))}
                     </tbody>

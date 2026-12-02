@@ -47,7 +47,7 @@ export default function InventoryCheckPage() {
     const formatDiff = (system, actual) => {
         const diff = actual - system;
         const pct = system > 0 ? ((diff / system) * 100).toFixed(2) : 0;
-        return `${diff >= 0 ? '+' : ''}${diff.toLocaleString()} (${diff >= 0 ? '+' : ''}${pct}%)`;
+        return `${diff >= 0 ? '+' : ''}${diff.toLocaleString('de-DE')} (${diff >= 0 ? '+' : ''}${pct}%)`;
     };
 
     return (
@@ -69,8 +69,8 @@ export default function InventoryCheckPage() {
                                     <td>{c.zone}</td>
                                     <td className="font-mono">{c.date}</td>
                                     <td>{c.type}</td>
-                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.systemKg.toLocaleString()}</td>
-                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.actualKg.toLocaleString()}</td>
+                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.systemKg.toLocaleString('de-DE')}</td>
+                                    <td className="font-mono" style={{ textAlign: 'right' }}>{c.actualKg.toLocaleString('de-DE')}</td>
                                     <td className="font-mono" style={{ textAlign: 'right', color: diffColor, fontWeight: 700 }}>{formatDiff(c.systemKg, c.actualKg)}</td>
                                     <td><span style={{ padding: '2px 6px', background: c.status === 'Završena' ? '#dcfce7' : '#fef3c7', color: c.status === 'Završena' ? '#15803d' : '#b45309', fontSize: '11px', fontWeight: 700 }}>{c.status}</span></td>
                                 </tr>

@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowUpFromLine, Package, Plus, X } from 'lucide-react
 import Field from '@/components/UI/Field';
 import Button from '@/components/UI/Button';
 import Alert from '@/components/UI/Alert';
-import { ORDER_STATUSES, PAYMENT_TERMS } from '@/lib/orders';
+import { ORDER_STATUSES } from '@/lib/orders';
 
 /**
  * Polja forme narudžbe — dijele ih modal na listi narudžbi i stranica "Nova narudžba".
@@ -161,9 +161,7 @@ export default function OrderFormFields({
                         <input type="number" min="0" className="ui-input font-mono" value={form.tolerance} onChange={(e) => update({ tolerance: e.target.value })} />
                     </Field>
                     <Field label="Paritet" required>
-                        <select className="ui-input" value={form.paymentTerms} onChange={(e) => update({ paymentTerms: e.target.value })}>
-                            {PAYMENT_TERMS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                        </select>
+                        <input type="text" className="ui-input" placeholder="npr. DAP Pale" value={form.paymentTerms} onChange={(e) => update({ paymentTerms: e.target.value })} />
                     </Field>
                     <Field label="Početak">
                         <input type="date" className="ui-input" value={form.startDate} onChange={(e) => update({ startDate: e.target.value })} />

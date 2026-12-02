@@ -14,7 +14,7 @@
     color: #fff;
     background:
         radial-gradient(circle at 20% 10%, rgba(255, 255, 255, 0.18), transparent 40%),
-        linear-gradient(160deg, #1677ff 0%, #0b53b8 100%);
+        linear-gradient(160deg, #1d4ed8 0%, #1e3a8a 100%);
 }
 
 .brandTop {
@@ -171,4 +171,85 @@
     min-height: 100vh;
     padding: 32px 16px;
     background: var(--bg);
+}
+
+/* ---------- PIN prijava ---------- */
+.pinDots {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin: 8px 0 22px;
+}
+
+.pinDot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong, var(--border));
+    background: transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.pinDot[data-filled='true'] {
+    background: var(--primary);
+    border-color: var(--primary);
+    transform: scale(1.1);
+}
+
+.pinPad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+.pinKey {
+    height: 64px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 26px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.12s ease, transform 0.08s ease, border-color 0.12s ease;
+    touch-action: manipulation;
+}
+
+.pinKey:hover:not(:disabled) {
+    background: var(--primary-50);
+    border-color: var(--primary);
+}
+
+.pinKey:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.pinKey:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.pinKey[data-kind='action'] {
+    font-size: 18px;
+    color: var(--text-3);
+    background: transparent;
+}
+
+.switchLink {
+    margin: 18px auto 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: none;
+    color: var(--text-3);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.switchLink:hover {
+    color: var(--primary-ink);
 }
