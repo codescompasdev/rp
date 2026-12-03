@@ -181,7 +181,7 @@ router.get('/overview', requireOwnerReview, async (req, res) => {
   const [tickets, prevTickets, openTicketsRaw, stockRows, activeContracts, announcements, companies, allTickets] = await Promise.all([
     prisma.weighTicket.findMany({ where: { ...scope, date: { gte: start, lt: endExclusive } }, select: ticketSelect, orderBy: { date: 'desc' } }),
     prisma.weighTicket.findMany({ where: { ...scope, date: { gte: prevStart, lt: start } }, select: { type: true, status: true, net: true, total: true } }),
-    prisma.weighTicket.findMany({ where: { ...scope, type: { in: ['IN', 'OUT'] }, NOT: { status: { in: ['Zatvoren', 'Otkazan', 'Storniran'] } } }, select: ticketSelect, orderBy: { date: 'desc' }, take: 50 }),
+    prisma.weighTicket.findMany({ where: { ...scope, type: { in: ['IN', 'OUT', 'AUTO'] }, NOT: { status: { in: ['Zatvoren', 'Otkazan', 'Storniran'] } } }, select: ticketSelect, orderBy: { date: 'desc' }, take: 50 }),
     prisma.inventoryStock.findMany({ where: scope, include: { material: { select: { code: true, name: true } } } }),
     prisma.contract.findMany({
       where: { status: 'Aktivan' },

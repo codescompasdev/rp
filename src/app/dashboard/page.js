@@ -513,7 +513,7 @@ export default function DashboardPage() {
                                                     <div style={{ fontWeight: 600 }}>{t.plate || '-'}</div>
                                                     <Link href={`/gate/${t.id}`} className="font-code" style={{ fontSize: 11, color: 'var(--primary-ink)' }}>{t.code}</Link>
                                                 </td>
-                                                <td><Badge tone={t.type === 'OUT' ? 'orange' : 'info'}>{t.type === 'OUT' ? 'Izlaz' : 'Ulaz'}</Badge></td>
+                                                <td><Badge tone={t.type === 'OUT' ? 'orange' : t.type === 'AUTO' ? 'neutral' : 'info'}>{t.type === 'OUT' ? 'Izlaz' : t.type === 'AUTO' ? 'Auto' : 'Ulaz'}</Badge></td>
                                                 <td>{t.partner}</td>
                                                 <td>{t.material}</td>
                                                 <td><StatusBadge status={t.status} /></td>
@@ -591,7 +591,7 @@ export default function DashboardPage() {
                                             <td className="font-code" style={{ fontSize: 12 }}><Link href={`/gate/${t.id}`} style={{ color: 'var(--primary-ink)' }}>{t.code}</Link></td>
                                             <td>
                                                 <Badge tone={t.type === 'OUT' || t.type === 'POS_OUT' ? 'orange' : t.type === 'POS' ? 'success' : 'info'}>
-                                                    {t.type === 'OUT' ? 'Izlaz' : t.type === 'POS' ? 'Otkup' : t.type === 'POS_OUT' ? 'Mala prodaja' : 'Ulaz'}
+                                                    {t.type === 'OUT' ? 'Izlaz' : t.type === 'AUTO' ? 'Auto' : t.type === 'POS' ? 'Otkup' : t.type === 'POS_OUT' ? 'Mala prodaja' : 'Ulaz'}
                                                 </Badge>
                                             </td>
                                             <td>{t.partner}</td>

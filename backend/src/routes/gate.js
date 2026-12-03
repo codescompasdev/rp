@@ -506,13 +506,21 @@ const TICKET_BOOKED_FIELDS = ['supplierId', 'materialId', 'contractId', 'pricePe
 router.put('/tickets/:id', async (req, res) => {
   const existing = await prisma.weighTicket.findFirst({
     where: { id: req.params.id, ...scopedWhere(req) },
-    select: { id: true, status: true },
+    select: { id: true, status: true, type: true, gross: true, tare: true, pricePerKg: true, packagingDetails: true, contract: { select: { direction: true } } },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const body = req.body || {};
   // zatvoreno vaganje je već knjiženo: promjena neta/materijala/narudžbe bi razbila stanje i storno
   const locked = isWeighLocked(existing);
   const changes = {};
+  if (body.type !== undefined && body.type !== existing.type) {
+    if (locked) return res.status(400).json({ error: 'Vaganje je zatvoreno. Ulaz/izlaz se više ne mijenja — koristi storno pa novo vaganje.' });
+    const weighed = toNumber(existing.gross, 0) > 0 || toNumber(existing.tare, 0) > 0;
+    if (!WEIGH_DIRECTIONS.includes(existing.type) || !WEIGH_DIRECTIONS.includes(body.type) || (body.type === 'AUTO' && weighed)) {
+      return res.status(400).json({ error: 'Smjer može biti Ulaz ili Izlaz (Auto samo prije prvog mjerenja).' });
+    }
+    Object.assign(changes, switchDirection(existing, body.type));
+  }
   for (const key of TICKET_INFO_FIELDS) if (body[key] !== undefined) changes[key] = body[key];
   for (const key of TICKET_BOOKED_FIELDS) {
     if (body[key] === undefined) continue;
@@ -674,15 +682,32 @@ function packagingDetailsKg(details) {
   return (Array.isArray(details) ? details : []).reduce((sum, line) => sum + Math.max(0, toNumber(line?.kg, 0)), 0);
 }
 
+const WEIGH_DIRECTIONS = ['IN', 'OUT', 'AUTO'];
+
+// Promjena smjera zadržava redoslijed mjerenja: 1. mjerenje je kod IN bruto (pun), kod OUT tara (prazan), pa se bruto i tara zamijene.
+export function switchDirection(ticket, type) {
+  const gross = toNumber(ticket.tare, 0);
+  const tare = toNumber(ticket.gross, 0);
+  const net = gross > 0 && tare > 0 ? Math.max(0, gross - tare - packagingDetailsKg(ticket.packagingDetails)) : 0;
+  const data = { type, gross, tare, net, total: net * toNumber(ticket.pricePerKg, 0) };
+  if (gross > 0 && tare > 0) data.status = 'Čeka zatvaranje';
+  else if (gross > 0 || tare > 0) data.status = type === 'OUT' ? 'Tara završena' : 'Bruto završeno';
+  // narudžba drugog smjera se ne bi dala zatvoriti (assertContractDirection)
+  if (type !== 'AUTO' && ticket.contract && (ticket.contract.direction === 'SELL') !== (type === 'OUT')) data.contractId = null;
+  return data;
+}
+
 router.post('/tickets/:id/first-weigh', async (req, res) => {
   const existing = await prisma.weighTicket.findFirst({
     where: { id: req.params.id, ...scopedWhere(req) },
-    select: { id: true, type: true, gross: true, tare: true, status: true, pricePerKg: true, packagingDetails: true },
+    select: { id: true, type: true, gross: true, tare: true, status: true, pricePerKg: true, packagingDetails: true, contract: { select: { direction: true } } },
   });
   if (!existing) return res.status(404).json({ error: 'Not found' });
   if (isWeighLocked(existing)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const measuredWeight = toNumber(req.body.weight, NaN);
-  const isOutbound = existing.type === 'OUT';
+  // Auto: prvo prazno vozilo (tara) = izlaz, prvo puno (bruto) = ulaz
+  const type = existing.type === 'AUTO' ? (toNumber(req.body.tare, 0) > 0 ? 'OUT' : 'IN') : existing.type;
+  const isOutbound = type === 'OUT';
   // OUT: prvo tara, IN: prvo bruto
   const field = isOutbound ? 'tare' : 'gross';
   const value = toNumber(req.body[field], measuredWeight);
@@ -691,6 +716,7 @@ router.post('/tickets/:id/first-weigh', async (req, res) => {
   }
 
   const data = {
+    ...(type !== existing.type ? switchDirection(existing, type) : {}),
     [field]: value,
     status: req.body.status || (isOutbound ? 'Tara završena' : 'Bruto završeno'),
   };

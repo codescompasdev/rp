@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ArrowDownToLine,
+    ArrowDownUp,
     ArrowUpFromLine,
     Ban,
     Check,
@@ -175,6 +176,12 @@ function ContractInfo({ contract, materialId, netKg = 0 }) {
 }
 
 /* ---------- Korak vaganja (1. / 2. mjerenje) ---------- */
+const DIRECTION_OPTIONS = [
+    { value: 'IN', label: 'Ulaz', icon: ArrowDownToLine },
+    { value: 'OUT', label: 'Izlaz', icon: ArrowUpFromLine },
+    { value: 'AUTO', label: 'Auto', icon: ArrowDownUp },
+];
+
 function WeighStep({ index, title, valueKg, liveKg, done, disabled, onClick }) {
     const state = done ? 'done' : disabled ? 'locked' : 'ready';
     const hint = {
@@ -796,7 +803,9 @@ export default function GatePage() {
     );
     const contractOptions = useMemo(() => {
         const wantedDirection = isOutboundFlow ? 'SELL' : 'BUY';
-        const open = contracts.filter((c) => (c.direction || 'BUY') === wantedDirection && c.status === 'Aktivan');
+        // Auto još ne zna smjer: nudi obje vrste narudžbi
+        const autoFlow = (isNewMode ? newTicketForm.transactionType : activeTicket?.type) === 'AUTO';
+        const open = contracts.filter((c) => (autoFlow || (c.direction || 'BUY') === wantedDirection) && c.status === 'Aktivan');
         const supplierName = String(suppliers.find((s) => s.id === currentSupplierId)?.name || '').trim().toLowerCase();
         const matches = supplierName
             ? open.filter((c) => contractPartnerName(c).trim().toLowerCase() === supplierName)
@@ -806,7 +815,7 @@ export default function GatePage() {
             return [selectedContract, ...list];
         }
         return list;
-    }, [contracts, isOutboundFlow, suppliers, currentSupplierId, selectedContract]);
+    }, [contracts, isOutboundFlow, isNewMode, newTicketForm.transactionType, activeTicket?.type, suppliers, currentSupplierId, selectedContract]);
 
     const handleContractChange = (contractId) => {
         const contract = contracts.find((c) => c.id === contractId) || null;
@@ -876,8 +885,10 @@ export default function GatePage() {
             pricePerKg: String(activeTicket.pricePerKg || 0),
             gross: String(Number(activeTicket.gross || 0)),
             tare: String(Number(activeTicket.tare || 0)),
+            // promjena smjera može skinuti narudžbu; bez ovoga je autosave vrati
+            contractId: activeTicket.contractId || '',
         }));
-    }, [activeTicket?.gross, activeTicket?.tare, activeTicket?.pricePerKg]);
+    }, [activeTicket?.gross, activeTicket?.tare, activeTicket?.pricePerKg, activeTicket?.contractId]);
     useEffect(() => {
         const selected = supplierLookupOptions.find((item) => item.id === newTicketForm.supplierId);
         setNewSupplierQuery(selected?.label || '');
@@ -966,7 +977,10 @@ export default function GatePage() {
         }
     };
 
-    const handleFirstWeigh = async () => {
+    const droppedContractNote = (saved) => (activeTicket?.contractId && saved && !saved.contractId ? ' Narudžba je skinuta jer ne odgovara smjeru.' : '');
+
+    // autoTare: samo za Auto vaganje — true = vozilo je prazno (izlaz), inače puno (ulaz)
+    const handleFirstWeigh = async (autoTare) => {
         if (!activeTicket?.id) return;
         const weight = Number(liveWeight || 0);
         if (!Number.isFinite(weight) || weight <= 0) {
@@ -974,17 +988,33 @@ export default function GatePage() {
             return;
         }
         if (firstStepDone && !window.confirm(`Ponovo izvagati ${stepOneTitle.toLowerCase()}? Sačuvano: ${fmtNum(stepOneKg)} kg → novo: ${fmtNum(weight)} kg.`)) return;
+        const isAuto = activeTicket.type === 'AUTO';
+        const asTare = isAuto ? autoTare === true : isOutboundFlow;
         try {
-            if (isOutboundFlow) {
-                await api.post(`/gate/tickets/${activeTicket.id}/first-weigh`, { tare: weight });
-            } else {
-                await api.post(`/gate/tickets/${activeTicket.id}/first-weigh`, { gross: weight });
-            }
+            const res = await api.post(`/gate/tickets/${activeTicket.id}/first-weigh`, asTare ? { tare: weight } : { gross: weight });
+            const saved = res?.data?.data;
             await refreshTickets();
-            setGateInfo('Prvo vaganje je sačuvano.');
+            setGateInfo(isAuto
+                ? `Prvo vaganje je sačuvano. Smjer: ${saved?.type === 'OUT' ? 'IZLAZ' : 'ULAZ'}.${droppedContractNote(saved)}`
+                : 'Prvo vaganje je sačuvano.');
             setGateError('');
         } catch (error) {
             setGateError(error?.response?.data?.error || 'Neuspješno čuvanje prvog vaganja.');
+        }
+    };
+
+    const handleChangeDirection = async (type) => {
+        if (!activeTicket?.id || activeTicket.type === type) return;
+        const label = { IN: 'ULAZ', OUT: 'IZLAZ', AUTO: 'AUTO' }[type];
+        const weighed = Number(activeTicket.gross || 0) > 0 || Number(activeTicket.tare || 0) > 0;
+        if (weighed && !window.confirm(`Promijeniti vaganje u ${label}? Izvagane težine ostaju po redu mjerenja, samo se pun i prazan zamijene.`)) return;
+        try {
+            const res = await api.put(`/gate/tickets/${activeTicket.id}`, { type });
+            await refreshTickets();
+            setGateInfo(`Vaganje je promijenjeno u ${label}.${droppedContractNote(res?.data?.data)}`);
+            setGateError('');
+        } catch (error) {
+            setGateError(error?.response?.data?.error || 'Promjena ulaz/izlaz nije uspjela.');
         }
     };
 
@@ -1208,6 +1238,10 @@ export default function GatePage() {
     const canGateCancel = activeTicket?.id && !isTicketClosed && !isTicketVoidOrCancelled;
     const canGateVoid = activeTicket?.id && isTicketClosed && !isTicketVoidOrCancelled && (activeTicket.type === 'IN' || activeTicket.type === 'OUT');
     const displayType = isNewMode ? newTicketForm.transactionType : (activeTicket?.type || 'IN');
+    const hasWeight = Number(activeTicket?.gross || 0) > 0 || Number(activeTicket?.tare || 0) > 0;
+    const canChangeDirection = !isNewMode && Boolean(activeTicket?.id) && !isTicketClosed && !isTicketVoidOrCancelled
+        && ['IN', 'OUT', 'AUTO'].includes(activeTicket.type);
+    const isAutoTicket = !isNewMode && activeTicket?.type === 'AUTO';
     const contractLocked = !isNewMode && (isTicketClosed || isTicketVoidOrCancelled);
     const contractItems = selectedContract?.items || [];
 
@@ -1301,14 +1335,12 @@ export default function GatePage() {
                                 <span className="gate-scale-label">Vaga</span>
                                 <span className="gate-signal" data-tone={signalTone}><span aria-hidden="true" />{SIGNAL_TEXT[scaleSignal.message] || scaleSignal.message}</span>
                             </div>
-                            {isNewMode ? (
+                            {isNewMode || canChangeDirection ? (
                                 <div className="gate-type-toggle" role="radiogroup" aria-label="Vrsta vaganja">
-                                    {[
-                                        { value: 'IN', label: 'Ulaz', icon: ArrowDownToLine },
-                                        { value: 'OUT', label: 'Izlaz', icon: ArrowUpFromLine },
-                                    ].map((opt) => {
+                                    {DIRECTION_OPTIONS.map((opt) => {
                                         const Icon = opt.icon;
-                                        const checked = newTicketForm.transactionType === opt.value;
+                                        const checked = displayType === opt.value;
+                                        const autoLocked = !isNewMode && opt.value === 'AUTO' && hasWeight;
                                         return (
                                             <button
                                                 key={opt.value}
@@ -1316,7 +1348,13 @@ export default function GatePage() {
                                                 role="radio"
                                                 aria-checked={checked}
                                                 data-type={opt.value}
-                                                onClick={() => !checked && setNewTicketForm((p) => ({ ...p, transactionType: opt.value, contractId: '' }))}
+                                                disabled={autoLocked}
+                                                title={autoLocked ? 'Auto samo prije prvog mjerenja' : undefined}
+                                                onClick={() => {
+                                                    if (checked) return;
+                                                    if (isNewMode) setNewTicketForm((p) => ({ ...p, transactionType: opt.value, contractId: '' }));
+                                                    else handleChangeDirection(opt.value);
+                                                }}
                                             >
                                                 <Icon size={18} /> {opt.label}
                                             </button>
@@ -1365,29 +1403,39 @@ export default function GatePage() {
                             <div className="ui-card-header">
                                 <div className="ui-card-title gate-h2">Mjerenje</div>
                                 <div className="ui-card-subtitle">
-                                    {isOutboundFlow ? 'Izlaz: prvo prazno vozilo, zatim puno' : 'Ulaz: prvo puno vozilo, zatim prazno'}
+                                    {isAutoTicket ? 'Auto: vozilo je sada puno → ulaz (otkup), prazno → izlaz (prodaja)'
+                                        : isOutboundFlow ? 'Izlaz: prvo prazno vozilo, zatim puno' : 'Ulaz: prvo puno vozilo, zatim prazno'}
                                 </div>
                             </div>
                             <div className="ui-card-body">
                                 <div className="gate-steps">
-                                    <WeighStep
-                                        index={1}
-                                        title={stepOneTitle}
-                                        valueKg={stepOneKg}
-                                        liveKg={liveWeight}
-                                        done={firstStepDone}
-                                        disabled={isTicketClosed || isTicketVoidOrCancelled}
-                                        onClick={handleFirstWeigh}
-                                    />
-                                    <WeighStep
-                                        index={2}
-                                        title={stepTwoTitle}
-                                        valueKg={stepTwoKg}
-                                        liveKg={isOutboundFlow ? liveWeight : tareWeight}
-                                        done={secondStepDone}
-                                        disabled={!firstStepDone || isTicketClosed || isTicketVoidOrCancelled}
-                                        onClick={handleSecondWeigh}
-                                    />
+                                    {isAutoTicket ? (
+                                        <>
+                                            <WeighStep index={1} title="Pun → ULAZ" valueKg={0} liveKg={liveWeight} done={false} disabled={false} onClick={() => handleFirstWeigh(false)} />
+                                            <WeighStep index={1} title="Prazan → IZLAZ" valueKg={0} liveKg={liveWeight} done={false} disabled={false} onClick={() => handleFirstWeigh(true)} />
+                                        </>
+                                    ) : (
+                                        <>
+                                            <WeighStep
+                                                index={1}
+                                                title={stepOneTitle}
+                                                valueKg={stepOneKg}
+                                                liveKg={liveWeight}
+                                                done={firstStepDone}
+                                                disabled={isTicketClosed || isTicketVoidOrCancelled}
+                                                onClick={() => handleFirstWeigh()}
+                                            />
+                                            <WeighStep
+                                                index={2}
+                                                title={stepTwoTitle}
+                                                valueKg={stepTwoKg}
+                                                liveKg={isOutboundFlow ? liveWeight : tareWeight}
+                                                done={secondStepDone}
+                                                disabled={!firstStepDone || isTicketClosed || isTicketVoidOrCancelled}
+                                                onClick={handleSecondWeigh}
+                                            />
+                                        </>
+                                    )}
                                     <div className="gate-net" data-ready={secondStepDone}>
                                         <span className="gate-net-label">Neto</span>
                                         <span className="gate-net-value">{secondStepDone ? fmtNum(activeTicket?.net) : '—'} <small>kg</small></span>
@@ -1727,7 +1775,7 @@ export default function GatePage() {
                                 <span className="gate-list-main">
                                     <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                                         <b className="font-code">{ticket.code || ticket.id}</b>
-                                        <Badge tone={ticket.type === 'OUT' ? 'orange' : 'info'}>{ticket.type === 'OUT' ? 'Izlaz' : 'Ulaz'}</Badge>
+                                        <Badge tone={ticket.type === 'OUT' ? 'orange' : ticket.type === 'AUTO' ? 'neutral' : 'info'}>{ticket.type === 'OUT' ? 'Izlaz' : ticket.type === 'AUTO' ? 'Auto' : 'Ulaz'}</Badge>
                                         <StatusBadge status={ticket.status} />
                                     </span>
                                     <span className="gate-list-meta">
@@ -1957,7 +2005,9 @@ export default function GatePage() {
                 }
                 .gate-type-toggle button[aria-checked='true'][data-type='IN'] { background: var(--primary); color: #fff; }
                 .gate-type-toggle button[aria-checked='true'][data-type='OUT'] { background: #c2410c; color: #fff; }
-                .gate-type-toggle button[aria-checked='false']:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+                .gate-type-toggle button[aria-checked='true'][data-type='AUTO'] { background: #0f766e; color: #fff; }
+                .gate-type-toggle button[aria-checked='false']:hover:not(:disabled) { background: rgba(255, 255, 255, .1); color: #fff; }
+                .gate-type-toggle button:disabled { opacity: .4; cursor: not-allowed; }
                 .gate-dir { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .04em; }
                 .gate-dir[data-type='OUT'] { background: #c2410c; }
 
