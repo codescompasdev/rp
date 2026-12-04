@@ -122,7 +122,7 @@ export async function applyOutbound(tx, {
   const ordered = [stock, ...rows.filter((row) => row.id !== stock.id)];
   const totalStock = ordered.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
   if (qty > totalStock + 0.0001) {
-    throw new Error('Insufficient stock');
+    throw Object.assign(new Error('Insufficient stock'), { availableKg: totalStock, requestedKg: qty });
   }
 
   let remaining = qty;

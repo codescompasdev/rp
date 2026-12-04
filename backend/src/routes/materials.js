@@ -198,14 +198,18 @@ router.post('/taxonomy/categories', async (req, res) => {
 router.put('/taxonomy/categories/:id', async (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'name is required' });
-  const data = await prisma.materialCategory.update({
-    where: { id: req.params.id },
-    data: { name },
-  });
-  await prisma.$executeRawUnsafe(
-    'UPDATE "Material" m SET "category" = CONCAT(c."name", \' / \', COALESCE(sc."name", \'Opste\')) FROM "MaterialCategory" c LEFT JOIN "MaterialSubcategory" sc ON sc."id" = m."subcategoryId" WHERE m."categoryId" = c."id" AND c."id" = $1',
-    req.params.id,
-  );
+  const [data] = await prisma.$transaction([
+    prisma.materialCategory.update({
+      where: { id: req.params.id },
+      data: { name },
+    }),
+    // podkategorija kroz podupit: Postgres ne dozvoljava JOIN u FROM koji gleda na "m" (greška 42P01)
+    prisma.$executeRawUnsafe(
+      'UPDATE "Material" m SET "category" = CONCAT($2::text, \' / \', COALESCE((SELECT sc."name" FROM "MaterialSubcategory" sc WHERE sc."id" = m."subcategoryId"), \'Opste\')) WHERE m."categoryId" = $1',
+      req.params.id,
+      name,
+    ),
+  ]);
   res.json({ data });
 });
 

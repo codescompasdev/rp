@@ -30,7 +30,7 @@ test('OUT draws from all old variant rows of the material', async () => {
 
 test('OUT still fails when total stock is too low', async () => {
   const rows = [{ id: 's1', materialId: 'm1', materialVariantId: null, zone: 'DEFAULT', companyId: null, stockKg: 100 }];
-  await assert.rejects(applyOutbound(fakeTx(rows), { materialId: 'm1', quantityKg: 200 }), /Insufficient stock/);
+  await assert.rejects(applyOutbound(fakeTx(rows), { materialId: 'm1', quantityKg: 200 }), { message: /Insufficient stock/, availableKg: 100, requestedKg: 200 });
 });
 
 test('IN goes to the material row without variant and movement codes are unique', async () => {

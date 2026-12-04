@@ -901,7 +901,7 @@ router.post('/tickets/:id/close', async (req, res) => {
       const isOutbound = ticket.type === 'OUT';
 
       if (!isPos && net <= 0) {
-        fail('Net weight is zero. Complete second weigh or set net before closing.');
+        fail('Neto je 0 kg: uradi 2. mjerenje (i provjeri ambalažu) prije zatvaranja.');
       }
 
       // provjera smjera narudžbe (BUY = IN, SELL = OUT)
@@ -1043,10 +1043,14 @@ router.post('/tickets/:id/close', async (req, res) => {
     return res.json({ data });
   } catch (error) {
     if (String(error?.message || '').startsWith('Insufficient stock')) {
-      return res.status(400).json({ error: 'Insufficient stock for OUT weigh close' });
+      return res.status(400).json({
+        error: `Nema dovoljno na stanju za izlaz: na ovoj lokaciji ima ${formatKg(error.availableKg)}, a izlaz je ${formatKg(error.requestedKg)}. Provjeri smjer (Ulaz/Izlaz), materijal i lokaciju.`,
+      });
     }
     const status = Number(error?.status) || 500;
-    const message = status >= 500 ? 'Close ticket failed' : (error?.message || 'Close ticket failed');
+    // pravi razlog ide u odgovor, pa se vidi i u Dnevniku radnji (ne samo "nije uspjelo")
+    const cause = String(error?.message || '').split('\n').filter(Boolean).pop() || 'nepoznata greška';
+    const message = status >= 500 ? `Zatvaranje vaganja nije uspjelo: ${cause}` : (error?.message || 'Zatvaranje vaganja nije uspjelo.');
     console.error('Close ticket error:', error);
     return res.status(status).json({ error: message });
   }
