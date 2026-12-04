@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 import { authMiddleware } from './middleware/auth.js';
+import { auditLog } from './middleware/auditLog.js';
 
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
@@ -40,6 +41,7 @@ const PORT = process.env.PORT || 5500;
 
 app.use(cors());
 app.use(express.json());
+app.use('/api/v1', auditLog);
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 app.use('/api/v1/auth', authRoutes);

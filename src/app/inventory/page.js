@@ -186,14 +186,30 @@ export default function MaterialsPage() {
         }
     };
 
+    // obično brisanje; ako backend javi stanje (sa svih lokacija), pokaže tačno koliko i traži drugu potvrdu
+    const deleteWithConfirm = async (url) => {
+        try {
+            return await api.delete(url);
+        } catch (err) {
+            if (err?.response?.status !== 409 || !err.response.data?.needsConfirm) throw err;
+            if (!window.confirm(`⚠ ${err.response.data.error}\n\nNastaviti sa brisanjem?`)) return null;
+            return api.delete(url, { params: { force: 1 } });
+        }
+    };
+    const wipedText = (res) => {
+        const wiped = res?.data?.data?.wiped || [];
+        return wiped.length ? ` Sa stanja skinuto: ${wiped.join('; ')}.` : '';
+    };
+
     const deleteMaterial = async (row) => {
         if (!window.confirm(`Obrisati materijal "${row.materialName}"?\n\nAko ima stara vaganja, ostaje u istoriji ali nestaje iz kataloga.`)) return;
         try {
-            const res = await api.delete(`/materials/${encodeURIComponent(row.code)}`);
+            const res = await deleteWithConfirm(`/materials/${encodeURIComponent(row.code)}`);
+            if (!res) return;
             setDetail(null);
-            say(res?.data?.data?.archived
+            say((res?.data?.data?.archived
                 ? `"${row.materialName}" je uklonjen iz kataloga (stara vaganja ostaju).`
-                : `"${row.materialName}" je obrisan.`);
+                : `"${row.materialName}" je obrisan.`) + wipedText(res));
             await loadData();
         } catch (err) {
             say(err?.response?.data?.error || 'Brisanje nije uspjelo.', 'danger');
@@ -223,8 +239,10 @@ export default function MaterialsPage() {
     const deleteType = async (col) => {
         if (!col.id || !window.confirm(`Obrisati tip "${col.name}"?`)) return;
         try {
-            await api.delete(`/materials/taxonomy/categories/${col.id}`);
-            say(`Tip "${col.name}" je obrisan.`);
+            const res = await deleteWithConfirm(`/materials/taxonomy/categories/${col.id}`);
+            if (!res) return;
+            const n = res?.data?.data?.materials || 0;
+            say(`Tip "${col.name}" je obrisan${n ? ` zajedno sa ${countLabel(n)}` : ''}.${wipedText(res)}`);
             await loadData();
         } catch (err) {
             say(err?.response?.data?.error || 'Brisanje tipa nije uspjelo.', 'danger');
@@ -356,7 +374,7 @@ export default function MaterialsPage() {
                                     <b>{tons(col.totalKg)}</b>
                                     <Button variant="soft" size="sm" icon={Plus} aria-label={`Dodaj materijal u ${col.name}`} title="Dodaj materijal" onClick={() => openNewMaterial(col.name)} />
                                     {col.id && <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Preimenuj tip ${col.name}`} title="Preimenuj tip" onClick={() => { setFormError(''); setTypeForm({ id: col.id, name: col.name }); }} />}
-                                    {col.id && !col.items.length && <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši tip ${col.name}`} title="Obriši tip" onClick={() => deleteType(col)} />}
+                                    {col.id && <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši tip ${col.name}`} title="Obriši tip" onClick={() => deleteType(col)} />}
                                 </div>
                             </header>
                             {col.items.length ? (
@@ -370,7 +388,7 @@ export default function MaterialsPage() {
                                         const code = displayCode(row.code);
                                         return (
                                             <button key={row.materialId} type="button" className="mat-tr mat-row" onClick={() => setDetail(row)}>
-                                                <span className="mat-name"><b>{row.materialName}</b>{code && <small>{code}</small>}</span>
+                                                <span className="mat-name"><b>{row.materialName}</b>{code && <small>{code}</small>}{row.archived && <small className="mat-archived">obrisan — ostalo stanje, obriši do kraja</small>}</span>
                                                 <span className="mat-stock" data-state={stockState(row.stockKg)}>{fmtNum(row.stockKg)} kg</span>
                                                 <span className="mat-price">{toNum(row.buyPrice) > 0 ? fmtPrice(row.buyPrice) : '—'}</span>
                                             </button>
@@ -539,6 +557,7 @@ export default function MaterialsPage() {
                 .mat-name { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; }
                 .mat-name b { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
                 .mat-name small { font-family: var(--font-code); font-size: 11.5px; color: var(--text-3); }
+                .mat-name small.mat-archived { font-family: inherit; color: var(--danger-ink); }
                 .mat-stock { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
                 .mat-stock[data-state="out"] { color: var(--text-3); font-weight: 500; }
                 .mat-stock[data-state="neg"] { color: var(--danger-ink); }

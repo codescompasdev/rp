@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { authMiddleware } from '../middleware/auth.js';
+import { applyInbound, applyOutbound } from '../services/stockLedger.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -100,6 +101,77 @@ router.get('/', async (req, res) => {
   return res.json({ data });
 });
 
+// ---------- Brisanje uz skidanje stanja ----------
+const kgText = (v) => `${Number(v || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg`;
+const isOwner = (req) => ['admin', 'manager', 'owner'].includes(String(req.userRole || '').toLowerCase());
+
+// stanje po materijalu + lokaciji + zoni, sa svih lokacija (i "bez lokacije"); samo ono što nije 0
+async function stockOf(db, materialIds) {
+  const groups = await db.inventoryStock.groupBy({
+    by: ['materialId', 'companyId', 'zone'],
+    where: { materialId: { in: materialIds } },
+    _sum: { stockKg: true },
+  });
+  const companies = await db.company.findMany({ select: { id: true, name: true } });
+  return groups
+    .map((g) => ({
+      materialId: g.materialId,
+      companyId: g.companyId,
+      zone: g.zone,
+      kg: Number(g._sum.stockKg || 0),
+      location: companies.find((c) => c.id === g.companyId)?.name || 'bez lokacije',
+    }))
+    .filter((row) => Math.abs(row.kg) >= 0.01);
+}
+
+// po lokaciji (zone saberu), za poruku i dnevnik
+export function stockLines(stock, nameOf = null) {
+  const byKey = new Map();
+  for (const row of stock) {
+    const key = `${nameOf ? nameOf(row.materialId) : ''}|${row.location}`;
+    byKey.set(key, (byKey.get(key) || 0) + row.kg);
+  }
+  return [...byKey].map(([key, kg]) => {
+    const [material, location] = key.split('|');
+    return `${material ? `${material} — ` : ''}${location}: ${kgText(kg)}`;
+  });
+}
+
+// skine sve stanje materijala (knjiži se kao korekcija, vidi se u analizi), pa ga obriše ili arhivira
+export async function wipeAndRemoveMaterial(tx, material, stock, req) {
+  for (const row of stock.filter((r) => r.materialId === material.id)) {
+    const move = row.kg > 0 ? applyOutbound : applyInbound;
+    await move(tx, {
+      materialId: material.id,
+      quantityKg: Math.abs(row.kg),
+      unitPrice: 0,
+      note: `Brisanje materijala ${material.name}: skinuto ${kgText(row.kg)} (${row.location})`,
+      createdBy: req.userId || null,
+      companyId: row.companyId,
+      zone: row.zone,
+      movementType: 'adjustment',
+      movementPrefix: 'INV-BRIS',
+    });
+  }
+  const archive = () => tx.material.update({
+    where: { id: material.id },
+    data: { archived: true, categoryId: null, subcategoryId: null },
+  }).then(() => true);
+  // materijal sa historijom (tiketi, ugovori, promjene) se ne briše fizički nego arhivira
+  const { _count: refs } = await tx.material.findUnique({
+    where: { id: material.id },
+    select: { _count: { select: { contracts: true, announcements: true, weighTickets: true, lots: true, workOrders: true, salesOrders: true, salesOrderItems: true, inventoryTransactions: true, xrfAnalyses: true, contractItems: true, contractTransactions: true } } },
+  });
+  if (Object.values(refs).some(Boolean)) return archive();
+  await tx.inventoryStock.deleteMany({ where: { materialId: material.id } });
+  await tx.material.delete({ where: { id: material.id } });
+  return false;
+}
+
+function needsConfirm(res, message) {
+  return res.status(409).json({ error: message, needsConfirm: true });
+}
+
 router.get('/taxonomy/tree', async (_req, res) => {
   const data = await prisma.materialCategory.findMany({
     include: {
@@ -137,15 +209,36 @@ router.put('/taxonomy/categories/:id', async (req, res) => {
   res.json({ data });
 });
 
+// Tip se briše zajedno sa svim svojim materijalima; ako ima materijala, prvo traži potvrdu (?force=1).
 router.delete('/taxonomy/categories/:id', async (req, res) => {
-  const inUse = await prisma.material.count({
-    where: { archived: false, OR: [{ categoryId: req.params.id }, { subcategoryRef: { categoryId: req.params.id } }] },
-  });
-  if (inUse > 0) {
-    return res.status(409).json({ error: `Tip ima ${inUse} materijala. Prvo ih premjesti u drugi tip ili obriši.` });
+  const category = await prisma.materialCategory.findUnique({ where: { id: req.params.id }, select: { id: true, name: true } });
+  if (!category) return res.status(404).json({ error: 'Tip nije pronađen.' });
+  const inCategory = { OR: [{ categoryId: category.id }, { subcategoryRef: { categoryId: category.id } }] };
+  const materials = await prisma.material.findMany({ where: { archived: false, ...inCategory }, select: { id: true, code: true, name: true } });
+  const stock = materials.length ? await stockOf(prisma, materials.map((m) => m.id)) : [];
+  const nameOf = (id) => materials.find((m) => m.id === id)?.name || '';
+  const lines = stockLines(stock, nameOf);
+  const force = req.query.force === '1';
+
+  if (materials.length && !force) {
+    return needsConfirm(res, [
+      `Tip "${category.name}" ima ${materials.length} materijala. Brisanjem tipa brišu se i svi ti materijali.`,
+      lines.length ? `Na stanju je:\n${lines.join('\n')}\nAko potvrdiš, sve to se skida sa stanja.` : 'Nijedan nema stanje.',
+    ].join('\n\n'));
   }
-  await prisma.materialCategory.delete({ where: { id: req.params.id } });
-  res.json({ data: { ok: true } });
+  if (stock.length && !isOwner(req)) {
+    return res.status(403).json({ error: 'Materijale sa stanjem može obrisati samo vlasnik/admin/manager.' });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    for (const material of materials) await wipeAndRemoveMaterial(tx, material, stock, req);
+    // arhivirani materijali ne smiju držati vezu na tip koji se briše
+    await tx.material.updateMany({ where: inCategory, data: { categoryId: null, subcategoryId: null } });
+    await tx.materialCategory.delete({ where: { id: category.id } });
+  }, { timeout: 120000 });
+
+  res.locals.audit = { tip: category.name, obrisaniMaterijali: materials.map((m) => m.name), skinutoSaStanja: lines };
+  res.json({ data: { ok: true, name: category.name, materials: materials.length, wiped: lines } });
 });
 
 router.post('/taxonomy/subcategories', async (req, res) => {
@@ -288,53 +381,26 @@ router.put('/:code', async (req, res) => {
   }
 });
 
+// Materijal sa stanjem prvo traži potvrdu; uz ?force=1 stanje se skida sa svih lokacija pa se materijal briše.
 router.delete('/:code', async (req, res) => {
   const material = await prisma.material.findUnique({
     where: { code: req.params.code },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true },
   });
   if (!material) return res.status(404).json({ error: 'Materijal nije pronađen.' });
 
-  const [stockByLocation, txnCount] = await Promise.all([
-    prisma.inventoryStock.groupBy({
-      by: ['companyId'],
-      where: { materialId: material.id },
-      _sum: { stockKg: true },
-    }),
-    prisma.inventoryTransaction.count({ where: { materialId: material.id } }),
-  ]);
-  const withStock = stockByLocation.filter((row) => Math.abs(Number(row._sum.stockKg || 0)) > 0.01);
-
-  if (withStock.length) {
-    const companies = await prisma.company.findMany({ select: { id: true, name: true } });
-    const nameOf = (id) => companies.find((c) => c.id === id)?.name || 'bez lokacije';
-    const kg = (v) => Number(v || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 });
-    const parts = withStock.map((row) => `${nameOf(row.companyId)}: ${kg(row._sum.stockKg)} kg`).join(', ');
-    return res.status(409).json({
-      error: `Materijal još ima stanje (${parts}). Prvo skini stanje na 0 na tim lokacijama, pa obriši.`,
-    });
+  const stock = await stockOf(prisma, [material.id]);
+  const lines = stockLines(stock);
+  if (stock.length && req.query.force !== '1') {
+    return needsConfirm(res, `Materijal "${material.name}" ima stanje:\n${lines.join('\n')}\n\nAko potvrdiš, to stanje se skida i materijal se briše.`);
+  }
+  if (stock.length && !isOwner(req)) {
+    return res.status(403).json({ error: 'Materijal sa stanjem može obrisati samo vlasnik/admin/manager.' });
   }
 
-  // Materijal sa historijom (tiketi, ugovori, promjene) se ne briše fizički nego arhivira.
-  const archive = async () => {
-    await prisma.material.update({
-      where: { id: material.id },
-      data: { archived: true, categoryId: null, subcategoryId: null },
-    });
-    return res.json({ data: { ok: true, archived: true } });
-  };
-
-  if (txnCount > 0) return archive();
-
-  try {
-    await prisma.inventoryStock.deleteMany({ where: { materialId: material.id } });
-    await prisma.material.delete({
-      where: { id: material.id },
-    });
-    return res.json({ data: { ok: true, archived: false } });
-  } catch {
-    return archive();
-  }
+  const archived = await prisma.$transaction((tx) => wipeAndRemoveMaterial(tx, material, stock, req), { timeout: 60000 });
+  res.locals.audit = { materijal: material.name, sifra: material.code, skinutoSaStanja: lines, arhiviran: archived };
+  return res.json({ data: { ok: true, archived, code: material.code, name: material.name, wiped: lines } });
 });
 
 export default router;

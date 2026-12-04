@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Package, Plus, Printer, RotateCcw, Trash2, UserRound } from 'lucide-react';
+import { Building2, ChevronRight, Package, Plus, Printer, RotateCcw, Trash2, UserRound } from 'lucide-react';
 import api from '@/lib/api';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import PageHeader from '@/components/UI/PageHeader';
@@ -21,7 +21,10 @@ function localYmd(d = new Date()) {
     return `${y}-${m}-${day}`;
 }
 
-export default function WalkInPOS() {
+const sellerOf = (ticket) => ticket?.supplier?.name || ticket?.driver || '';
+
+// legal = direktni otkup od pravnih lica: umjesto imena osobe bira se postojeći dobavljač
+export default function WalkInPOS({ legal = false }) {
     const [isCompact, setIsCompact] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
     const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
@@ -31,6 +34,9 @@ export default function WalkInPOS() {
     const [pricePerKg, setPricePerKg] = useState('');
     const [sellerName, setSellerName] = useState('');
     const [sellerDoc, setSellerDoc] = useState('');
+    const [suppliers, setSuppliers] = useState([]);
+    const [supplierQuery, setSupplierQuery] = useState('');
+    const [history, setHistory] = useState({ drivers: [], documents: [] });
     const [rows, setRows] = useState([]);
     const [purchaseHistory, setPurchaseHistory] = useState([]);
     const [dateFrom, setDateFrom] = useState(() => localYmd());
@@ -72,15 +78,21 @@ export default function WalkInPOS() {
                 ...(dateTo ? { dateTo } : {}),
             },
         });
-        const rows = normalizeApiList(res).sort(
+        const rows = normalizeApiList(res).filter((t) => Boolean(t.supplierId) === legal).sort(
             (a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime()
         );
         setPurchaseHistory(rows);
-    }, [dateFrom, dateTo]);
+    }, [dateFrom, dateTo, legal]);
+
+    const refreshHistory = () => api.get('/gate/history', { params: { type: 'POS' } })
+        .then((res) => setHistory({ drivers: [], documents: [], ...(res?.data?.data || {}) }))
+        .catch(() => null);
 
     useEffect(() => {
         refreshMaterials().catch(() => setMaterials([]));
-    }, []);
+        refreshHistory();
+        if (legal) api.get('/sourcing/suppliers').then((res) => setSuppliers(normalizeApiList(res))).catch(() => setSuppliers([]));
+    }, [legal]);
 
     useEffect(() => {
         refreshPurchaseHistory().catch(() => setPurchaseHistory([]));
@@ -231,7 +243,7 @@ export default function WalkInPOS() {
         const sorted = [...groupTickets].sort((a, b) => (Number(a.slipSeq) || 0) - (Number(b.slipSeq) || 0));
         const first = sorted[0];
         printDirectPurchaseSlip({
-            seller: first.driver || '',
+            seller: sellerOf(first),
             doc: first.sellerDocument || '',
             createdAt: first.date || first.createdAt || new Date().toISOString(),
             slipNo: first.code || '',
@@ -256,19 +268,21 @@ export default function WalkInPOS() {
     };
 
     const grandTotal = rows.reduce((sum, row) => sum + row.total, 0);
-    const sellerNameSuggestions = useMemo(() => {
-        const seen = new Set();
-        return purchaseHistory
-            .map((ticket) => String(ticket.driver || '').trim())
-            .filter((name) => {
-                if (!name) return false;
-                const key = name.toLowerCase();
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            })
-            .slice(0, 20);
-    }, [purchaseHistory]);
+    const supplierOptions = useMemo(
+        () => suppliers.filter((x) => x.active !== false).map((x) => ({ id: x.id, name: x.name, label: x.city ? `${x.name} — ${x.city}` : x.name })),
+        [suppliers]
+    );
+    const selectedSupplier = useMemo(() => {
+        const q = supplierQuery.trim().toLowerCase();
+        return q ? supplierOptions.find((o) => o.label.toLowerCase() === q || o.name.toLowerCase() === q) || null : null;
+    }, [supplierQuery, supplierOptions]);
+    const sellerLabel = legal ? (selectedSupplier?.name || '') : sellerName.trim();
+    // izbor poznatog prodavca popuni njegov zadnji dokument (ako je prazan)
+    const handleSellerNameChange = (value) => {
+        setSellerName(value);
+        const known = history.drivers.find((d) => d.name.toLowerCase() === value.trim().toLowerCase());
+        if (known?.document) setSellerDoc((prev) => prev || known.document);
+    };
 
     const groupedPurchaseHistory = useMemo(() => {
         const map = new Map();
@@ -319,7 +333,11 @@ export default function WalkInPOS() {
             setFormError('Dodaj barem jednu stavku prije finalizacije.');
             return;
         }
-        if (!String(sellerName || '').trim()) {
+        if (legal && !selectedSupplier) {
+            setFormError('Odaberi dobavljača iz liste (mora postojati u sistemu).');
+            return;
+        }
+        if (!legal && !String(sellerName || '').trim()) {
             setFormError('Ime i prezime osobe je obavezno.');
             return;
         }
@@ -334,7 +352,7 @@ export default function WalkInPOS() {
                 total: row.total,
             }));
             const batchRes = await api.post('/gate/walk-in/batch', {
-                driver: sellerName.trim(),
+                ...(legal ? { supplierId: selectedSupplier.id } : { driver: sellerName.trim() }),
                 sellerDocument: sellerDoc || undefined,
                 date: createdAt,
                 lines,
@@ -349,7 +367,7 @@ export default function WalkInPOS() {
                 total: row.total,
             }));
             printDirectPurchaseSlip({
-                seller: sellerName.trim(),
+                seller: sellerLabel,
                 doc: sellerDoc,
                 items: printItems,
                 createdAt,
@@ -357,8 +375,10 @@ export default function WalkInPOS() {
             });
             setRows([]);
             setSellerName('');
+            setSupplierQuery('');
             setSellerDoc('');
             setFormError('');
+            refreshHistory();
             await refreshPurchaseHistory();
         } catch (err) {
             setFormError(err?.response?.data?.error || 'Finalizacija nije uspjela. Provjeri API i pokušaj ponovo.');
@@ -376,31 +396,52 @@ export default function WalkInPOS() {
     return (
         <div className="ui-page walkin-page">
             <PageHeader
-                title="Direktan otkup"
-                subtitle="Brza kupovina materijala od fizičkih lica — stavke, obračun i štampa ulaza robe"
+                title={legal ? 'Direktan otkup — pravna lica' : 'Direktan otkup — fizička lica'}
+                subtitle={`Brza kupovina materijala od ${legal ? 'pravnih lica (dobavljača)' : 'fizičkih lica'} — stavke, obračun i štampa ulaza robe`}
             />
 
             <div className="walkin-grid">
                 <div className="stack" style={{ minWidth: 0 }}>
-                    <Card title="Prodavac" subtitle="Osoba od koje se otkupljuje" icon={UserRound}>
+                    <Card
+                        title={legal ? 'Dobavljač' : 'Prodavac'}
+                        subtitle={legal ? 'Pravno lice od kojeg se otkupljuje — bira se iz postojećih dobavljača' : 'Osoba od koje se otkupljuje'}
+                        icon={legal ? Building2 : UserRound}
+                    >
                         <div className="ui-form-grid">
-                            <Field label="Ime i prezime" required>
-                                <input
-                                    type="text"
-                                    className="ui-input lg"
-                                    list="walkin-seller-suggestions"
-                                    value={sellerName}
-                                    onChange={(event) => setSellerName(event.target.value)}
-                                    placeholder="Ime i prezime"
-                                />
-                                <datalist id="walkin-seller-suggestions">
-                                    {sellerNameSuggestions.map((name) => (
-                                        <option key={name} value={name} />
-                                    ))}
+                            {legal ? (
+                                <Field label="Dobavljač" required hint={supplierQuery && !selectedSupplier ? 'Nije pronađen — odaberi iz liste.' : undefined}>
+                                    <input
+                                        type="text"
+                                        className="ui-input lg"
+                                        list="walkin-supplier-options"
+                                        value={supplierQuery}
+                                        onChange={(event) => setSupplierQuery(event.target.value)}
+                                        placeholder="Počni kucati naziv dobavljača"
+                                    />
+                                    <datalist id="walkin-supplier-options">
+                                        {supplierOptions.map((o) => <option key={o.id} value={o.label} />)}
+                                    </datalist>
+                                </Field>
+                            ) : (
+                                <Field label="Ime i prezime" required>
+                                    <input
+                                        type="text"
+                                        className="ui-input lg"
+                                        list="walkin-seller-suggestions"
+                                        value={sellerName}
+                                        onChange={(event) => handleSellerNameChange(event.target.value)}
+                                        placeholder="Ime i prezime"
+                                    />
+                                    <datalist id="walkin-seller-suggestions">
+                                        {history.drivers.map((d) => <option key={d.name} value={d.name} />)}
+                                    </datalist>
+                                </Field>
+                            )}
+                            <Field label={legal ? 'Broj dokumenta (otpremnica / faktura)' : 'JMBG / broj dokumenta'} hint="Opciono">
+                                <input type="text" className="ui-input lg font-code" list="walkin-doc-suggestions" value={sellerDoc} onChange={(event) => setSellerDoc(event.target.value)} placeholder="—" />
+                                <datalist id="walkin-doc-suggestions">
+                                    {history.documents.map((doc) => <option key={doc} value={doc} />)}
                                 </datalist>
-                            </Field>
-                            <Field label="JMBG / broj dokumenta" hint="Opciono">
-                                <input type="text" className="ui-input lg font-code" value={sellerDoc} onChange={(event) => setSellerDoc(event.target.value)} placeholder="—" />
                             </Field>
                         </div>
                     </Card>
@@ -495,7 +536,7 @@ export default function WalkInPOS() {
                             <Badge tone="outline">{rows.length} {rows.length === 1 ? 'stavka' : 'stavki'}</Badge>
                         </div>
                         <div className="ui-card-body stack" style={{ gap: 14 }}>
-                            <div className="row-between"><span className="muted">Prodavac</span><b>{sellerName.trim() || '—'}</b></div>
+                            <div className="row-between"><span className="muted">{legal ? 'Dobavljač' : 'Prodavac'}</span><b>{sellerLabel || '—'}</b></div>
                             <div className="row-between"><span className="muted">Ukupna količina</span><b className="font-mono">{fmtNum(totalKg, 2)} kg</b></div>
                             <div className="walkin-grand">
                                 <span>Ukupno za isplatu</span>
@@ -523,7 +564,7 @@ export default function WalkInPOS() {
             />
 
             <Card
-                title="Lista direktnih otkupa"
+                title={legal ? 'Lista otkupa od pravnih lica' : 'Lista otkupa od fizičkih lica'}
                 subtitle={`${fmtNum(periodTotals.count)} otkupa · ${fmtNum(periodTotals.kg)} kg · ${fmtMoney(periodTotals.amount)} (bez storniranih)`}
                 flush
                 actions={(
@@ -544,7 +585,7 @@ export default function WalkInPOS() {
                             <thead>
                                 <tr>
                                     <th>Vrijeme</th>
-                                    <th>Osoba</th>
+                                    <th>{legal ? 'Dobavljač' : 'Osoba'}</th>
                                     <th>Stavke</th>
                                     <th className="num">Ukupno kg</th>
                                     <th className="num">Iznos</th>
@@ -556,7 +597,7 @@ export default function WalkInPOS() {
                                 {groupedPurchaseHistory.map((group) => (
                                     <tr key={group.key} style={{ opacity: group.allStorniran ? 0.6 : 1 }}>
                                         <td>{fmtDateTime(group.first.date || group.first.createdAt)}</td>
-                                        <td style={{ fontWeight: 600 }}>{group.first.driver || '-'}</td>
+                                        <td style={{ fontWeight: 600 }}>{sellerOf(group.first) || '-'}</td>
                                         <td style={{ maxWidth: 260 }}>
                                             <span className="font-code" style={{ whiteSpace: 'normal' }}>{group.materialsLabel}</span>
                                         </td>

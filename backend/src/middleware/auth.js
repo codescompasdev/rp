@@ -23,7 +23,7 @@ export async function authMiddleware(req, res, next) {
 
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, role: true, companyId: true },
+      select: { id: true, name: true, role: true, companyId: true },
     });
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
@@ -41,6 +41,7 @@ export async function authMiddleware(req, res, next) {
     }
 
     req.userId = payload.userId;
+    req.userName = user.name;
     req.userRole = user.role;
     req.userCompanyId = user.companyId || null;
     req.activeCompanyId = activeCompanyId;

@@ -2,10 +2,12 @@ import {
     ArrowLeftRight,
     BarChart3,
     Boxes,
+    Building2,
     CalendarClock,
     ClipboardList,
     Factory,
     HandCoins,
+    History,
     LayoutDashboard,
     Mail,
     PackageCheck,
@@ -35,7 +37,8 @@ export const NAV_GROUPS = [
         roles: ['owner', 'worker'],
         items: [
             { name: 'Vaganje', path: '/gate', icon: Scale },
-            { name: 'Direktan otkup', path: '/gate/walk-in', icon: HandCoins },
+            { name: 'Direktan otkup — fizička', path: '/gate/walk-in', icon: HandCoins },
+            { name: 'Direktan otkup — pravna', path: '/gate/walk-in-legal', icon: Building2 },
             { name: 'Najave prijema', path: '/gate/announcements', icon: CalendarClock },
             { name: 'Configure vage', path: '/gate/configure', icon: SlidersHorizontal, roles: ['owner'] },
         ],
@@ -74,6 +77,7 @@ export const NAV_GROUPS = [
         items: [
             { name: 'Korisnici', path: '/system/users', icon: Users },
             { name: 'Kontakt poruke', path: '/system/messages', icon: Mail },
+            { name: 'Dnevnik radnji', path: '/system/logs', icon: History },
         ],
     },
 ];

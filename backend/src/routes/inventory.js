@@ -280,7 +280,8 @@ router.get('/transactions', async (req, res) => {
 router.get('/grid', async (req, res) => {
   const companyId = req.activeCompanyId || req.userCompanyId || null;
   const materials = await prisma.material.findMany({
-    where: { archived: false },
+    // i obrisani (arhivirani) materijali kojima je ostalo stanje, da se vide i mogu obrisati do kraja
+    where: { OR: [{ archived: false }, { inventoryStocks: { some: { NOT: { stockKg: 0 } } } }] },
     include: {
       categoryRef: true,
       subcategoryRef: { include: { category: true } },
@@ -307,6 +308,7 @@ router.get('/grid', async (req, res) => {
       materialName: material.name,
       category,
       categoryId: material.categoryId || material.subcategoryRef?.categoryId || null,
+      archived: material.archived,
       unit: material.baseUnit || 'KG',
       buyPrice: toNumber(material.buyPrice, 0),
       stockKg,

@@ -229,6 +229,31 @@ router.patch('/inbound-messages/:id/status', authMiddleware, async (req, res) =>
   return res.json({ data });
 });
 
+// Dnevnik radnji: samo admin vidi ko je šta unio/mijenjao/brisao.
+router.get('/audit-logs', authMiddleware, async (req, res) => {
+  if (normalizeRole(req.userRole) !== 'admin') {
+    return res.status(403).json({ error: 'Samo admin vidi dnevnik radnji.' });
+  }
+  const where = {};
+  const from = req.query?.dateFrom ? new Date(`${String(req.query.dateFrom).slice(0, 10)}T00:00:00`) : null;
+  const to = req.query?.dateTo ? new Date(`${String(req.query.dateTo).slice(0, 10)}T23:59:59.999`) : null;
+  if ((from && !Number.isNaN(from.getTime())) || (to && !Number.isNaN(to.getTime()))) {
+    where.createdAt = {};
+    if (from && !Number.isNaN(from.getTime())) where.createdAt.gte = from;
+    if (to && !Number.isNaN(to.getTime())) where.createdAt.lte = to;
+  }
+  if (req.query?.userId) where.userId = String(req.query.userId);
+  if (req.query?.companyId) where.companyId = String(req.query.companyId);
+  if (req.query?.failed === '1') where.status = { gte: 400 };
+  const search = String(req.query?.search || '').trim();
+  if (search) {
+    where.OR = ['action', 'entity', 'path', 'userName', 'error'].map((field) => ({ [field]: { contains: search, mode: 'insensitive' } }));
+  }
+  const limit = Math.min(2000, Math.max(1, Math.round(Number(req.query?.limit) || 500)));
+  const data = await prisma.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit });
+  return res.json({ data });
+});
+
 router.get('/locations', authMiddleware, async (req, res) => {
   const where = req.userRole === 'admin' || !req.userCompanyId ? {} : { id: req.userCompanyId };
   const companies = await prisma.company.findMany({ where, orderBy: { name: 'asc' } });

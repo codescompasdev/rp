@@ -420,7 +420,7 @@ router.put('/announcements/:id', async (req, res) => {
 // Istorija za prijedloge pri kucanju (kao komitenti): prevoznici, vozači sa zadnjim dokumentom, dokumenti, tablice.
 router.get('/history', async (req, res) => {
   const rows = await prisma.weighTicket.findMany({
-    where: scopedWhere(req),
+    where: { ...scopedWhere(req), ...(req.query?.type ? { type: String(req.query.type) } : {}) },
     select: { plate: true, driver: true, carrier: true, sellerDocument: true },
     orderBy: { createdAt: 'desc' },
     take: 5000,
@@ -1054,9 +1054,17 @@ router.post('/walk-in/batch', requireLocation, async (req, res) => {
   if (!lines.length) {
     return res.status(400).json({ error: 'Navedi barem jednu stavku (lines).' });
   }
-  const driver = String(req.body?.driver || '').trim();
-  if (!driver) {
-    return res.status(400).json({ error: 'Ime prodavca (driver) je obavezno.' });
+  // pravno lice: dobavljač iz sistema umjesto imena osobe
+  const supplierId = String(req.body?.supplierId || '').trim() || null;
+  const supplier = supplierId
+    ? await prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true, name: true } })
+    : null;
+  if (supplierId && !supplier) {
+    return res.status(400).json({ error: 'Dobavljač nije pronađen u sistemu.' });
+  }
+  const driver = String(req.body?.driver || '').trim() || null;
+  if (!driver && !supplier) {
+    return res.status(400).json({ error: 'Ime prodavca ili dobavljač je obavezan.' });
   }
   const sellerDocument = String(req.body?.sellerDocument || '').trim() || null;
   const companyId = req.activeCompanyId || req.userCompanyId || null;
@@ -1085,6 +1093,7 @@ router.post('/walk-in/batch', requireLocation, async (req, res) => {
             date: batchDate,
             plate: 'WALK-IN',
             driver,
+            supplierId: supplier?.id || null,
             sellerDocument,
             materialId,
             gross,
@@ -1099,7 +1108,7 @@ router.post('/walk-in/batch', requireLocation, async (req, res) => {
             slipGroupId,
             slipSeq: i + 1,
           },
-          include: { material: true },
+          include: { material: true, supplier: true },
         });
         if (net > 0) {
           await applyInbound(tx, {
@@ -1121,8 +1130,8 @@ router.post('/walk-in/batch', requireLocation, async (req, res) => {
     const totalKg = tickets.reduce((sum, row) => sum + toNumber(row.net, 0), 0);
     await emitNotificationSafe({
       type: 'walkin_batch_created',
-      title: 'Direktno vaganje (list)',
-      message: `Kreiran je list ${displaySlipNo} (${tickets.length} stavki, ${formatKg(totalKg)}). Potrebna je stampa.`,
+      title: supplier ? 'Direktni otkup — pravno lice' : 'Direktno vaganje (list)',
+      message: `Kreiran je list ${displaySlipNo}${supplier ? ` (${supplier.name})` : ''} (${tickets.length} stavki, ${formatKg(totalKg)}). Potrebna je stampa.`,
       companyId,
       targetRole: 'operator',
       payload: {

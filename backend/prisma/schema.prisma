@@ -668,3 +668,23 @@ model InboundMessage {
   @@index([status, createdAt])
   @@index([email, createdAt])
 }
+
+// Dnevnik radnji: svaki unos/izmjena/brisanje kroz API (ko, kada, šta je poslao, da li je uspjelo).
+model AuditLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  userId    String?
+  userName  String?
+  companyId String?
+  method    String
+  path      String
+  action    String
+  entity    String?
+  status    Int
+  error     String?
+  payload   Json?
+  ip        String?
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
