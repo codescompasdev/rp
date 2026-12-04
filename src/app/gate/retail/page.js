@@ -112,7 +112,10 @@ export default function RetailSalePage() {
             pricePerKg: String(pricePerKg).trim(),
             total: qty * price,
         }]);
+        // sljedeća stavka kreće od nule, inače bi opet dodala isti materijal (duplikat)
+        setSelectedMaterial(null);
         setWeightKg('');
+        setPricePerKg('');
         setFormError('');
     };
 

@@ -14,3 +14,9 @@ test('redact hides passwords, PINs and tokens at any depth', () => {
   const out = redact({ email: 'a@b.c', password: 'x', user: { pin: '1234', name: 'Ana' }, lines: [{ refreshToken: 't', kg: 5 }], shippingAddress: 'Pale' });
   assert.deepEqual(out, { email: 'a@b.c', password: '***', user: { pin: '***', name: 'Ana' }, lines: [{ refreshToken: '***', kg: 5 }], shippingAddress: 'Pale' });
 });
+
+test('payloadOf: brojevi i datumi iz baze postaju obične vrijednosti, lozinka maskirana', async () => {
+  const { payloadOf } = await import('./auditLog.js');
+  const out = payloadOf({ gross: { toJSON: () => '12.50' }, password: 'x', at: new Date('2026-01-01T00:00:00Z'), _prije: { gross: { toJSON: () => '10.00' } } });
+  assert.deepEqual(out, { gross: '12.50', password: '***', at: '2026-01-01T00:00:00.000Z', _prije: { gross: '10.00' } });
+});

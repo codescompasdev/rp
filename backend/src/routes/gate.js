@@ -686,8 +686,10 @@ const WEIGH_DIRECTIONS = ['IN', 'OUT', 'AUTO'];
 
 // Promjena smjera zadržava redoslijed mjerenja: 1. mjerenje je kod IN bruto (pun), kod OUT tara (prazan), pa se bruto i tara zamijene.
 export function switchDirection(ticket, type) {
-  const gross = toNumber(ticket.tare, 0);
-  const tare = toNumber(ticket.gross, 0);
+  // Auto drži 1. mjerenje u bruto, a to je i redoslijed ulaza: Auto → Ulaz ne mijenja mjesta
+  const keep = ticket.type === 'AUTO' && type === 'IN';
+  const gross = toNumber(keep ? ticket.gross : ticket.tare, 0);
+  const tare = toNumber(keep ? ticket.tare : ticket.gross, 0);
   const net = gross > 0 && tare > 0 ? Math.max(0, gross - tare - packagingDetailsKg(ticket.packagingDetails)) : 0;
   const data = { type, gross, tare, net, total: net * toNumber(ticket.pricePerKg, 0) };
   if (gross > 0 && tare > 0) data.status = 'Čeka zatvaranje';
@@ -695,6 +697,11 @@ export function switchDirection(ticket, type) {
   // narudžba drugog smjera se ne bi dala zatvoriti (assertContractDirection)
   if (type !== 'AUTO' && ticket.contract && (ticket.contract.direction === 'SELL') !== (type === 'OUT')) data.contractId = null;
   return data;
+}
+
+// Auto: teže mjerenje je puno vozilo — 1. teže → ulaz (otkup), 2. teže → izlaz (prodaja)
+export function resolveAutoDirection(first, second) {
+  return second > first ? { type: 'OUT', gross: second, tare: first } : { type: 'IN', gross: first, tare: second };
 }
 
 router.post('/tickets/:id/first-weigh', async (req, res) => {
@@ -705,8 +712,9 @@ router.post('/tickets/:id/first-weigh', async (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Not found' });
   if (isWeighLocked(existing)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const measuredWeight = toNumber(req.body.weight, NaN);
-  // Auto: prvo prazno vozilo (tara) = izlaz, prvo puno (bruto) = ulaz
-  const type = existing.type === 'AUTO' ? (toNumber(req.body.tare, 0) > 0 ? 'OUT' : 'IN') : existing.type;
+  // Auto: samo težina → ostaje Auto (smjer odluči 2. mjerenje); stari klijenti šalju tara = izlaz, bruto = ulaz
+  const autoType = toNumber(req.body.tare, 0) > 0 ? 'OUT' : toNumber(req.body.gross, 0) > 0 ? 'IN' : 'AUTO';
+  const type = existing.type === 'AUTO' ? autoType : existing.type;
   const isOutbound = type === 'OUT';
   // OUT: prvo tara, IN: prvo bruto
   const field = isOutbound ? 'tare' : 'gross';
@@ -718,7 +726,7 @@ router.post('/tickets/:id/first-weigh', async (req, res) => {
   const data = {
     ...(type !== existing.type ? switchDirection(existing, type) : {}),
     [field]: value,
-    status: req.body.status || (isOutbound ? 'Tara završena' : 'Bruto završeno'),
+    status: req.body.status || (isOutbound ? 'Tara završena' : type === 'AUTO' ? 'Prvo mjerenje završeno' : 'Bruto završeno'),
   };
   // datum = prvo mjerenje; ponovno vaganje ga ne pomjera
   if (!(toNumber(existing[field], 0) > 0)) data.date = req.body.date ? new Date(req.body.date) : new Date();
@@ -761,7 +769,10 @@ router.post('/tickets/:id/inspection', async (req, res) => {
 });
 
 router.post('/tickets/:id/second-weigh', async (req, res) => {
-  const current = await prisma.weighTicket.findFirst({ where: { id: req.params.id, ...scopedWhere(req) } });
+  const current = await prisma.weighTicket.findFirst({
+    where: { id: req.params.id, ...scopedWhere(req) },
+    include: { contract: { select: { direction: true } } },
+  });
   if (!current) return res.status(404).json({ error: 'Not found' });
   if (isWeighLocked(current)) return res.status(400).json({ error: LOCKED_WEIGH_ERROR });
   const isOutbound = current.type === 'OUT';
@@ -780,8 +791,19 @@ router.post('/tickets/:id/second-weigh', async (req, res) => {
 
   let gross = toNumber(current.gross, 0);
   let tare = toNumber(current.tare, 0);
+  const direction = {};
 
-  if (isOutbound) {
+  if (current.type === 'AUTO') {
+    const first = gross;
+    const second = toNumber(req.body.weight ?? req.body.tare ?? req.body.gross, NaN);
+    if (!(first > 0)) return res.status(400).json({ error: 'Prvo uradi 1. mjerenje.' });
+    if (!Number.isFinite(second) || second <= 0) return res.status(400).json({ error: 'Težina za 2. mjerenje mora biti veća od 0 kg.' });
+    const resolved = resolveAutoDirection(first, second);
+    ({ gross, tare } = resolved);
+    direction.type = resolved.type;
+    // narudžba drugog smjera se ne bi dala zatvoriti
+    if (current.contract && (current.contract.direction === 'SELL') !== (resolved.type === 'OUT')) direction.contractId = null;
+  } else if (isOutbound) {
     if (tare <= 0) {
       return res.status(400).json({ error: 'For OUT flow, first weigh must be tare' });
     }
@@ -815,6 +837,7 @@ router.post('/tickets/:id/second-weigh', async (req, res) => {
       total,
       packagingDetails: packagingLines.length > 0 ? packagingLines : null,
       status: req.body.status || 'Čeka zatvaranje',
+      ...direction,
     },
     include: { supplier: true, material: true },
   });
@@ -867,6 +890,9 @@ router.post('/tickets/:id/close', async (req, res) => {
 
       if (ticket.type === 'POS_OUT') {
         fail('Prodaja na malo se ne zatvara preko vage.');
+      }
+      if (ticket.type === 'AUTO') {
+        fail('Smjer još nije određen: uradi 2. mjerenje ili izaberi Ulaz/Izlaz prije zatvaranja.');
       }
 
       const net = toNumber(ticket.net, 0);

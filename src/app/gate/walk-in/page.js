@@ -125,6 +125,10 @@ export default function WalkInPOS({ legal = false }) {
             total: parsedWeight * parsedPrice,
         };
         setRows((prev) => [...prev, row]);
+        // sljedeća stavka kreće od nule, inače bi opet dodala isti materijal (duplikat)
+        setSelectedMaterial(null);
+        setWeightKg('');
+        setPricePerKg('');
         setFormError('');
     };
 

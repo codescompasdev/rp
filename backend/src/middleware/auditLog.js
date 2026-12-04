@@ -68,6 +68,23 @@ const ACTIONS = [
   ['POST', '/tracking/shift/end', 'Kraj smjene'],
 ].map(([method, path, label]) => ({ method, label, re: new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`) }));
 
+// izmjena: učitaj zapis prije promjene da se u dnevniku vidi "staro → novo"
+const BEFORE = [
+  [/^\/gate\/tickets\/([^/]+)$/, (id) => prisma.weighTicket.findUnique({ where: { id } })],
+  [/^\/gate\/announcements\/([^/]+)$/, (id) => prisma.announcement.findUnique({ where: { id } })],
+  [/^\/sourcing\/suppliers\/([^/]+)$/, (id) => prisma.supplier.findUnique({ where: { id } })],
+  [/^\/sourcing\/customers\/([^/]+)$/, (id) => prisma.customer.findUnique({ where: { id } })],
+  [/^\/sourcing\/contracts\/([^/]+)$/, (id) => prisma.contract.findUnique({ where: { id } })],
+  [/^\/materials\/([^/]+)$/, (code) => prisma.material.findUnique({ where: { code: decodeURIComponent(code) } })],
+  [/^\/auth\/users\/([^/]+)$/, (id) => prisma.user.findUnique({ where: { id }, select: { name: true, email: true, role: true, companyId: true } })],
+];
+
+async function loadBefore(method, path) {
+  if (method !== 'PUT' && method !== 'PATCH') return null;
+  const hit = BEFORE.find(([re]) => re.test(path));
+  return hit ? hit[1](path.match(hit[0])[1]).catch(() => null) : null;
+}
+
 const VERB = { POST: 'Unos', PUT: 'Izmjena', PATCH: 'Izmjena', DELETE: 'Brisanje' };
 
 export function actionLabel(method, path) {
@@ -80,9 +97,14 @@ export function redact(value) {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SECRET_KEY.test(k) ? '***' : redact(v)]));
 }
 
-function payloadOf(body) {
+function pickKeys(record, keys) {
+  return Object.fromEntries(keys.filter((key) => key in record).map((key) => [key, record[key]]));
+}
+
+export function payloadOf(body) {
   if (!body || typeof body !== 'object' || !Object.keys(body).length) return undefined;
-  const clean = redact(body);
+  // Decimal/Date iz baze → obične vrijednosti prije maskiranja (inače bi se raspali u polja objekta)
+  const clean = redact(JSON.parse(JSON.stringify(body)));
   const text = JSON.stringify(clean);
   return text.length > MAX_PAYLOAD_CHARS ? { skraceno: text.slice(0, MAX_PAYLOAD_CHARS) } : clean;
 }
@@ -94,9 +116,10 @@ function entityOf(body, path) {
   return ref ? String(ref) : path.split('/').find((part) => /^c[a-z0-9]{20,}$/.test(part)) || null;
 }
 
-export function auditLog(req, res, next) {
+export async function auditLog(req, res, next) {
   const path = req.originalUrl.split('?')[0].replace(/^\/api\/v1/, '').replace(/\/$/, '');
   if (!MUTATING.has(req.method) || SKIP.some((re) => re.test(path))) return next();
+  const before = await loadBefore(req.method, path);
 
   const sendJson = res.json.bind(res);
   res.json = (body) => {
@@ -120,7 +143,12 @@ export function auditLog(req, res, next) {
         status: res.statusCode,
         error: res.statusCode >= 400 ? String(body?.error || '').slice(0, 500) || null : null,
         // res.locals.audit: ruta dopiše šta je stvarno urađeno (npr. koliko je skinuto sa stanja)
-        payload: payloadOf({ ...req.body, ...res.locals.audit }),
+        payload: payloadOf({
+          ...req.body,
+          ...res.locals.audit,
+          ...(before ? { _prije: pickKeys(before, Object.keys(req.body || {})) } : {}),
+          _uredjaj: String(req.headers['user-agent'] || '').slice(0, 300) || undefined,
+        }),
         ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || null,
       },
     }).catch((error) => console.error('Audit log write failed:', error.message));

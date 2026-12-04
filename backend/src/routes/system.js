@@ -251,8 +251,35 @@ router.get('/audit-logs', authMiddleware, async (req, res) => {
   }
   const limit = Math.min(2000, Math.max(1, Math.round(Number(req.query?.limit) || 500)));
   const data = await prisma.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit });
-  return res.json({ data });
+  return res.json({ data, names: await auditNames(data) });
 });
+
+// ID-jevi iz dnevnika → nazivi (materijal, komitent, lokacija...) da se u pregledu ne vide šifre baze
+const AUDIT_NAME_SOURCES = {
+  materialId: (ids) => prisma.material.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  supplierId: (ids) => prisma.supplier.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  customerId: (ids) => prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  contractId: (ids) => prisma.contract.findMany({ where: { id: { in: ids } }, select: { id: true, code: true } }),
+  companyId: (ids) => prisma.company.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  categoryId: (ids) => prisma.materialCategory.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+};
+
+function collectAuditIds(value, out) {
+  if (Array.isArray(value)) return value.forEach((item) => collectAuditIds(item, out));
+  if (!value || typeof value !== 'object') return undefined;
+  for (const [key, item] of Object.entries(value)) {
+    if (out[key] && typeof item === 'string' && item) out[key].add(item);
+    else collectAuditIds(item, out);
+  }
+  return undefined;
+}
+
+async function auditNames(rows) {
+  const ids = Object.fromEntries(Object.keys(AUDIT_NAME_SOURCES).map((key) => [key, new Set()]));
+  rows.forEach((row) => collectAuditIds([row.payload, { companyId: row.companyId }], ids));
+  const lists = await Promise.all(Object.entries(ids).map(([key, set]) => (set.size ? AUDIT_NAME_SOURCES[key]([...set]) : [])));
+  return Object.fromEntries(lists.flat().map((row) => [row.id, row.name || row.code]));
+}
 
 router.get('/locations', authMiddleware, async (req, res) => {
   const where = req.userRole === 'admin' || !req.userCompanyId ? {} : { id: req.userCompanyId };

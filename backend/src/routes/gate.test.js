@@ -22,3 +22,14 @@ test('narudžba drugog smjera se skida, Auto je ne dira', () => {
   assert.equal('contractId' in switchDirection({ gross: 0, tare: 0, contract: { direction: 'SELL' } }, 'AUTO'), false);
   assert.equal('status' in switchDirection({ gross: 0, tare: 0 }, 'AUTO'), false);
 });
+
+test('auto: teže mjerenje je puno vozilo', async () => {
+  const { resolveAutoDirection } = await import('./gate.js');
+  assert.deepEqual(resolveAutoDirection(20000, 8000), { type: 'IN', gross: 20000, tare: 8000 });
+  assert.deepEqual(resolveAutoDirection(8000, 20000), { type: 'OUT', gross: 20000, tare: 8000 });
+});
+
+test('auto -> ulaz zadržava 1. mjerenje kao bruto, auto -> izlaz ga prebaci u taru', () => {
+  assert.deepEqual(switchDirection({ type: 'AUTO', gross: 15000, tare: 0, pricePerKg: 0 }, 'IN'), { type: 'IN', gross: 15000, tare: 0, net: 0, total: 0, status: 'Bruto završeno' });
+  assert.deepEqual(switchDirection({ type: 'AUTO', gross: 15000, tare: 0, pricePerKg: 0 }, 'OUT'), { type: 'OUT', gross: 0, tare: 15000, net: 0, total: 0, status: 'Tara završena' });
+});

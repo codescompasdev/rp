@@ -13,11 +13,15 @@ import api from '@/lib/api';
 import { getAuthUser } from '@/lib/authStorage';
 import { fmtDateTime, fmtNum, localYmd } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
+import { auditDetails, auditSummary, deviceText, errorText } from '@/lib/auditFormat';
+
+const isLogin = (row) => row.path === '/auth/login' || row.path === '/auth/pin-login';
 
 export default function AuditLogPage() {
     const [allowed, setAllowed] = useState(null);
     const [filters, setFilters] = useState(() => ({ dateFrom: localYmd(), dateTo: localYmd(), userId: '', search: '', failed: false }));
     const [rows, setRows] = useState([]);
+    const [names, setNames] = useState({});
     const [users, setUsers] = useState([]);
     const [locations, setLocations] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -39,6 +43,7 @@ export default function AuditLogPage() {
                 },
             });
             setRows(normalizeApiList(res));
+            setNames(res?.data?.names || {});
         } catch (err) {
             setError(err?.response?.data?.error || 'Neuspjelo učitavanje dnevnika.');
         } finally {
@@ -113,7 +118,7 @@ export default function AuditLogPage() {
                                     <th>Korisnik</th>
                                     <th>Lokacija</th>
                                     <th>Radnja</th>
-                                    <th>Zapis</th>
+                                    <th>Šta je urađeno</th>
                                     <th>Rezultat</th>
                                 </tr>
                             </thead>
@@ -121,13 +126,19 @@ export default function AuditLogPage() {
                                 {rows.map((row) => (
                                     <tr key={row.id} onClick={() => setOpenRow(row)} style={{ cursor: 'pointer' }}>
                                         <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.createdAt)}</td>
-                                        <td style={{ fontWeight: 600 }}>{row.userName || <span className="muted">nepoznat</span>}</td>
-                                        <td className="muted">{locationName[row.companyId] || '—'}</td>
-                                        <td>{row.action}</td>
-                                        <td className="font-code">{row.entity || '—'}</td>
+                                        <td style={{ fontWeight: 600 }}>{row.userName || <span className="muted">{isLogin(row) ? 'nepoznat (pokušaj prijave)' : 'nepoznat'}</span>}</td>
+                                        <td className="muted">{locationName[row.companyId] || names[row.companyId] || '—'}</td>
+                                        <td>
+                                            <div style={{ fontWeight: 600 }}>{row.action}</div>
+                                            {row.entity && !isLogin(row) && <div className="muted font-code" style={{ fontSize: 12 }}>{row.entity}</div>}
+                                        </td>
+                                        <td style={{ maxWidth: 420, whiteSpace: 'normal' }}>
+                                            {auditSummary(row, names) || <span className="muted">—</span>}
+                                            {isLogin(row) && row.payload?._uredjaj && <div className="muted" style={{ fontSize: 12 }}>{deviceText(row.payload._uredjaj)}{row.ip ? ` · IP ${row.ip}` : ''}</div>}
+                                        </td>
                                         <td>
                                             {row.status >= 400
-                                                ? <Badge tone="danger" dot>{row.error || `Greška ${row.status}`}</Badge>
+                                                ? <Badge tone="danger" dot>{errorText(row.error) || 'Nije uspjelo'}</Badge>
                                                 : <Badge tone="success" dot>Uspješno</Badge>}
                                         </td>
                                     </tr>
@@ -139,22 +150,54 @@ export default function AuditLogPage() {
             </Card>
 
             <Modal open={Boolean(openRow)} onClose={() => setOpenRow(null)} title={openRow?.action || ''} subtitle={openRow ? `${fmtDateTime(openRow.createdAt)} · ${openRow.userName || 'nepoznat korisnik'}` : ''} width={680}>
-                {openRow && (
-                    <div className="stack" style={{ gap: 12 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            {openRow.status >= 400 ? <Badge tone="danger" dot>Neuspješno ({openRow.status})</Badge> : <Badge tone="success" dot>Uspješno</Badge>}
-                            {openRow.entity && <Badge tone="outline">{openRow.entity}</Badge>}
-                            <Badge tone="outline">{openRow.method} {openRow.path}</Badge>
-                            {openRow.ip && <Badge tone="outline">IP {openRow.ip}</Badge>}
+                {openRow && (() => {
+                    const { items, isEdit } = auditDetails(openRow, names);
+                    const failed = openRow.status >= 400;
+                    return (
+                        <div className="stack" style={{ gap: 14 }}>
+                            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                                {failed ? <Badge tone="danger" dot>Nije uspjelo</Badge> : <Badge tone="success" dot>Uspješno</Badge>}
+                                {openRow.entity && !isLogin(openRow) && <Badge tone="outline">{openRow.entity}</Badge>}
+                            </div>
+                            {failed && <Alert tone="danger">Razlog: {errorText(openRow.error) || 'nepoznat'}</Alert>}
+                            <dl className="log-dl">
+                                <dt>Ko</dt>
+                                <dd>{openRow.userName || (isLogin(openRow) ? 'nepoznat — prijava nije uspjela' : 'nepoznat')}</dd>
+                                <dt>Kada</dt>
+                                <dd>{fmtDateTime(openRow.createdAt)}</dd>
+                                <dt>Lokacija</dt>
+                                <dd>{locationName[openRow.companyId] || names[openRow.companyId] || '—'}</dd>
+                                <dt>Uređaj</dt>
+                                <dd>{deviceText(openRow.payload?._uredjaj) || '—'}{openRow.ip ? ` · IP adresa ${openRow.ip}` : ''}</dd>
+                            </dl>
+                            <div className="ui-section-title">{isEdit ? 'Šta je promijenjeno' : 'Šta je uneseno'}</div>
+                            {items.length ? (
+                                <dl className="log-dl">
+                                    {items.map((item) => (
+                                        <div key={item.key} style={{ display: 'contents' }}>
+                                            <dt>{item.label}</dt>
+                                            <dd>
+                                                {item.before !== undefined && <><s className="muted">{item.before}</s>{' → '}</>}
+                                                <b>{item.value}</b>
+                                            </dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            ) : (
+                                <div className="muted">{isEdit ? 'Ništa nije promijenjeno (sačuvane iste vrijednosti).' : 'Nema dodatnih podataka.'}</div>
+                            )}
+                            {isLogin(openRow) && <div className="ui-hint">Lozinka i PIN se iz sigurnosnih razloga nikad ne upisuju u dnevnik.</div>}
                         </div>
-                        {openRow.error && <Alert tone="danger">{openRow.error}</Alert>}
-                        <div className="ui-section-title">Šta je poslano</div>
-                        <pre style={{ margin: 0, padding: 14, maxHeight: 420, overflow: 'auto', borderRadius: 'var(--radius)', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: 12.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                            {openRow.payload ? JSON.stringify(openRow.payload, null, 2) : '—'}
-                        </pre>
-                    </div>
-                )}
+                    );
+                })()}
             </Modal>
+
+            <style>{`
+                .log-dl { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px 14px; margin: 0; }
+                .log-dl dt { color: var(--text-3); font-size: 13px; }
+                .log-dl dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+                @media (max-width: 560px) { .log-dl { grid-template-columns: 1fr; } .log-dl dd { margin-bottom: 6px; } }
+            `}</style>
         </div>
     );
 }

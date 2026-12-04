@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Factory, FileSpreadsheet, Printer, Search, Users } from 'lucide-react';
 import api from '@/lib/api';
@@ -17,7 +17,7 @@ import { Badge } from '@/components/UI/Badge';
 import ColumnChart from '@/components/Charts/ColumnChart';
 import BarList from '@/components/Charts/BarList';
 import Legend from '@/components/Charts/Legend';
-import { fmtCompact, fmtDate, fmtDateTime, fmtDayShort, fmtKg, fmtNum, fmtWeight, localYmd } from '@/lib/format';
+import { addDaysYmd, fmtCompact, fmtDate, fmtDateTime, fmtDayShort, fmtKg, fmtNum, fmtWeight, localYmd } from '@/lib/format';
 
 const FLOW_SERIES = [
     { key: 'inKg', label: 'Ulaz', color: 'var(--series-1)' },
@@ -203,7 +203,8 @@ export default function ReportsPage() {
         search: '',
     });
     const [dashboardStats, setDashboardStats] = useState(null);
-    const [flow, setFlow] = useState({ summary: null, history: [], daily: [], byMaterial: [], topStock: [], mostActiveProducts: [] });
+    const [flow, setFlow] = useState({ summary: null, history: [], daily: [], byMaterial: [], topStock: [], mostActiveProducts: [], range: null });
+    const requestSeq = useRef(0);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [activePreset, setActivePreset] = useState('today');
@@ -219,11 +220,14 @@ export default function ReportsPage() {
         setLoading(true);
         setLoadError('');
         setHistoryLimit(HISTORY_PAGE);
+        // spori zahtjev (npr. 6 mjeseci) ne smije pregaziti noviji (npr. 7 dana)
+        const seq = ++requestSeq.current;
         Promise.all([
             api.get('/reports/dashboard'),
             api.get('/reports/flow', { params: nextFilters }),
         ])
             .then(([dashRes, flowRes]) => {
+                if (seq !== requestSeq.current) return;
                 const payload = dashRes?.data?.data || {};
                 setDashboardStats({
                     supplierCount: payload.supplierCount || 0,
@@ -240,13 +244,15 @@ export default function ReportsPage() {
                     byMaterial: Array.isArray(flowData.byMaterial) ? flowData.byMaterial : [],
                     topStock: Array.isArray(flowData.topStock) ? flowData.topStock : [],
                     mostActiveProducts: Array.isArray(flowData.mostActiveProducts) ? flowData.mostActiveProducts : [],
+                    range: { from: nextFilters.from, to: nextFilters.to },
                 });
             })
             .catch((error) => {
+                if (seq !== requestSeq.current) return;
                 console.error(error);
                 setLoadError(error?.response?.data?.error || 'Učitavanje izvještaja nije uspjelo.');
             })
-            .finally(() => setLoading(false));
+            .finally(() => { if (seq === requestSeq.current) setLoading(false); });
     };
 
     useEffect(() => {
@@ -255,12 +261,21 @@ export default function ReportsPage() {
         api.get('/system/companies').then((res) => setCompanies(res?.data?.data || [])).catch(() => setCompanies([]));
     }, []);
 
-    const chartData = useMemo(() => (flow.daily || []).map((row) => ({
-        key: row.date,
-        label: fmtDayShort(row.date),
-        tooltipLabel: fmtDate(row.date),
-        values: { inKg: row.inKg, outKg: row.outKg },
-    })), [flow.daily]);
+    // svaki dan perioda (i bez prometa), da je svaki datum uvijek na svom mjestu u grafikonu
+    const chartData = useMemo(() => {
+        const byDay = new Map((flow.daily || []).map((row) => [row.date, row]));
+        const { from, to } = flow.range || {};
+        const days = [];
+        if (from && to && from <= to) for (let d = from; d <= to && days.length < 800; d = addDaysYmd(d, 1)) days.push(d);
+        else days.push(...byDay.keys());
+        if (![...byDay.values()].some((row) => row.inKg || row.outKg)) return [];
+        return days.map((day) => ({
+            key: day,
+            label: fmtDayShort(day),
+            tooltipLabel: fmtDate(day),
+            values: { inKg: byDay.get(day)?.inKg || 0, outKg: byDay.get(day)?.outKg || 0 },
+        }));
+    }, [flow.daily, flow.range]);
 
     const totalIn = Number(flow.summary?.totalInKg || 0);
     const totalOut = Number(flow.summary?.totalOutKg || 0);
@@ -382,7 +397,7 @@ export default function ReportsPage() {
                             <input type="date" className="ui-input" value={filters.to} onChange={(e) => { setActivePreset('custom'); setFilters((prev) => ({ ...prev, to: e.target.value })); }} />
                         </Field>
                         <Field label="Tip">
-                            <Segmented options={TYPE_OPTIONS} value={filters.type} onChange={(value) => setFilters((prev) => ({ ...prev, type: value }))} ariaLabel="Tip transakcije" />
+                            <Segmented options={TYPE_OPTIONS} value={filters.type} onChange={(value) => { const merged = { ...filters, type: value }; setFilters(merged); loadData(merged); }} ariaLabel="Tip transakcije" />
                         </Field>
                         <Field label="Pretraga">
                             <input
@@ -411,7 +426,7 @@ export default function ReportsPage() {
                     <StatCard label="Kupci" icon={Users} value={fmtNum(dashboardStats?.customerCount)} hint="ukupno u sistemu" loading={loading && !dashboardStats} />
                 </div>
 
-                <Card title="Ulaz i izlaz po danima" subtitle="Knjiženja na skladištu (kg)">
+                <Card title="Ulaz i izlaz po danima" subtitle={`Knjiženja na skladištu (kg)${filters.type !== 'ALL' ? ` · filter: samo ${filters.type === 'IN' ? 'ulaz' : 'izlaz'}` : ''}${filters.search ? ` · pretraga: "${filters.search}"` : ''}`}>
                     {chartData.length === 0 ? (
                         <EmptyState title="Nema kretanja u periodu" text="Odaberi drugi period ili tip." />
                     ) : (
