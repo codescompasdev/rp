@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Globe2, PackageCheck, Pencil, Plus, Truck, Wallet } from 'lucide-react';
+import { Globe2, PackageCheck, Plus, Truck, Wallet } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import PageHeader from '@/components/UI/PageHeader';
@@ -9,12 +9,11 @@ import StatCard from '@/components/UI/StatCard';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
-import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge, StatusBadge } from '@/components/UI/Badge';
 import SalesLineItems from '@/components/Sales/SalesLineItems';
 import api from '@/lib/api';
-import { fmtDate, fmtKg, fmtMoney, fmtNum, fmtWeight } from '@/lib/format';
+import { fmtDate, fmtKg, fmtMoney, fmtNum, fmtWeight, localYmd } from '@/lib/format';
 import { loadStockByMaterial } from '@/lib/stock';
 import { normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
 
@@ -41,6 +40,11 @@ export default function SalesPage() {
     const [loading, setLoading] = useState(false);
     const [formError, setFormError] = useState('');
     const [pageInfo, setPageInfo] = useState('');
+    const [statusFilter, setStatusFilter] = useState('');
+    const [deliveryFilter, setDeliveryFilter] = useState('');
+    const [dateFrom, setDateFrom] = useState('');
+    const [dateTo, setDateTo] = useState('');
+    const [page, setPage] = useState(0);
     const [search, setSearch] = useState('');
     const [formData, setFormData] = useState({ customerId: '', delivery: 'Domaća Prodaja', status: 'Priprema dokumenata', qtyKg: '', pricePerKg: '' });
 
@@ -192,6 +196,20 @@ export default function SalesPage() {
         </select>
     );
 
+    const PAGE_SIZE = 15;
+    const initialsOf = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
+    const orderStatuses = [...new Set(ordersList.map((o) => o.status).filter(Boolean))];
+    const filteredOrders = visibleOrders.filter((o) => {
+        if (statusFilter && o.status !== statusFilter) return false;
+        if (deliveryFilter === 'export' && !o.exportDocs) return false;
+        if (deliveryFilter === 'domestic' && o.exportDocs) return false;
+        const day = o.createdAt ? localYmd(new Date(o.createdAt)) : '';
+        if (dateFrom && day && day < dateFrom) return false;
+        if (dateTo && day && day > dateTo) return false;
+        return true;
+    });
+    const pageOrders = filteredOrders.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+
     return (
         <div className="ui-page">
             <PageHeader
@@ -210,15 +228,26 @@ export default function SalesPage() {
             </div>
 
             <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži broj, kupca, materijal, status..." />
+                <div className="so-tools">
+                    <input className="ui-input so-search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} placeholder="Broj naloga, kupac ili materijal" aria-label="Pretraga naloga" />
+                    <select className="ui-input so-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }} aria-label="Status">
+                        <option value="">Status: svi</option>
+                        {orderStatuses.map((st) => <option key={st} value={st}>{st}</option>)}
+                    </select>
+                    <select className="ui-input so-select" value={deliveryFilter} onChange={(e) => { setDeliveryFilter(e.target.value); setPage(0); }} aria-label="Isporuka">
+                        <option value="">Isporuka: sve</option>
+                        <option value="domestic">Domaća</option>
+                        <option value="export">Izvoz</option>
+                    </select>
+                    <input type="date" className="ui-input so-date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(0); }} aria-label="Od datuma" />
+                    <input type="date" className="ui-input so-date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(0); }} aria-label="Do datuma" />
                 </div>
                 {listLoading ? (
                     <div className="stack" style={{ padding: 18, gap: 10 }}>{[0, 1].map((i) => <div key={i} className="ui-skeleton" style={{ height: 40 }} />)}</div>
-                ) : visibleOrders.length === 0 ? (
+                ) : filteredOrders.length === 0 ? (
                     <EmptyState
                         icon={PackageCheck}
-                        title={ordersList.length ? 'Nema naloga za pretragu' : 'Još nema prodajnih naloga'}
+                        title={ordersList.length ? 'Nema naloga za odabrane filtere' : 'Još nema prodajnih naloga'}
                         text={ordersList.length ? undefined : 'Kreiraj prvi nalog — stanje skladišta se provjerava pri kreiranju.'}
                         action={!ordersList.length && <Button icon={Plus} onClick={openNew}>Novi prodajni nalog</Button>}
                     />
@@ -227,36 +256,64 @@ export default function SalesPage() {
                         <table>
                             <thead>
                                 <tr>
-                                    <th>Broj</th>
-                                    <th>Datum</th>
+                                    <th>Nalog</th>
                                     <th>Kupac</th>
                                     <th>Materijali</th>
                                     <th className="num">Količina</th>
-                                    <th className="num">Ukupno</th>
+                                    <th className="num">Iznos</th>
                                     <th>Isporuka</th>
                                     <th>Status</th>
-                                    <th style={{ width: 52 }} />
+                                    <th style={{ width: 70 }} />
                                 </tr>
                             </thead>
                             <tbody>
-                                {visibleOrders.map((s) => (
+                                {pageOrders.map((s) => (
                                     <tr key={s.id}>
-                                        <td className="font-code" style={{ fontWeight: 600 }}>{s.code || s.id}</td>
-                                        <td>{fmtDate(s.createdAt)}</td>
-                                        <td style={{ fontWeight: 500 }}>{s.customer?.name || '-'}</td>
-                                        <td className="font-code" style={{ fontSize: 12 }}>{(s.items || []).length ? s.items.map((i) => i.material?.code || '-').join(', ') : (s.material?.code || '-')}</td>
+                                        <td>
+                                            <div className="num" style={{ textAlign: 'left', fontWeight: 600 }}>{s.code || s.id}</div>
+                                            <div className="muted" style={{ fontSize: 12.5 }}>{fmtDate(s.createdAt)}</div>
+                                        </td>
+                                        <td>
+                                            <div className="so-buyer">
+                                                <span className="so-avatar" aria-hidden="true">{initialsOf(s.customer?.name)}</span>
+                                                <span style={{ fontWeight: 500 }}>{s.customer?.name || '-'}</span>
+                                            </div>
+                                        </td>
+                                        <td className="muted">{(s.items || []).length ? s.items.map((i) => i.material?.name || i.material?.code || '-').join(', ') : (s.material?.name || s.material?.code || '-')}</td>
                                         <td className="num">{fmtKg(orderKg(s))}</td>
-                                        <td className="num" style={{ fontWeight: 700 }}>{fmtMoney(s.total)}</td>
-                                        <td>{s.exportDocs ? <Badge tone="violet">Izvoz</Badge> : <Badge tone="outline">Domaće</Badge>}</td>
+                                        <td className="num" style={{ fontWeight: 600 }}>{fmtMoney(s.total)}</td>
+                                        <td><span className="so-ship"><span style={{ background: s.exportDocs ? 'var(--out)' : '#8a9099' }} />{s.exportDocs ? 'Izvoz' : 'Domaća'}</span></td>
                                         <td><StatusBadge status={s.status} /></td>
-                                        <td><Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${s.code}`} title="Uredi" onClick={() => handleOpenEdit(s)} /></td>
+                                        <td style={{ textAlign: 'right' }}><button type="button" className="so-open" onClick={() => handleOpenEdit(s)}>Otvori</button></td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
                 )}
+                {!listLoading && filteredOrders.length > 0 && (
+                    <div className="so-pager">
+                        <span>{page * PAGE_SIZE + 1}–{Math.min(filteredOrders.length, (page + 1) * PAGE_SIZE)} od {filteredOrders.length} naloga</span>
+                        <div className="row" style={{ gap: 6 }}>
+                            <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Prethodna</Button>
+                            <Button variant="secondary" size="sm" disabled={(page + 1) * PAGE_SIZE >= filteredOrders.length} onClick={() => setPage((p) => p + 1)}>Sljedeća</Button>
+                        </div>
+                    </div>
+                )}
             </Card>
+
+            <style>{`
+                .so-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
+                .so-search { flex: 1 1 240px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .so-select, .so-date { width: auto; height: 36px; font-size: 13.5px; }
+                .so-buyer { display: flex; align-items: center; gap: 10px; }
+                .so-avatar { width: 30px; height: 30px; border-radius: 9px; background: #fbede6; color: #a8492a; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; flex-shrink: 0; }
+                .so-ship { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+                .so-ship span { width: 6px; height: 6px; border-radius: 50%; }
+                .so-open { border: 0; background: transparent; padding: 4px 6px; color: var(--primary); font-weight: 500; }
+                .so-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; font-size: 13px; color: var(--text-3); border-top: 1px solid var(--border-soft); }
+                @media (max-width: 720px) { .so-select, .so-date { flex: 1 1 140px; } }
+            `}</style>
 
             <Modal open={showNew} onClose={() => setShowNew(false)} title="Novi prodajni nalog" subtitle="Roba se skida sa stanja odmah pri kreiranju" width={900}>
                 <form onSubmit={handleSubmit} className="stack" style={{ gap: 18 }}>

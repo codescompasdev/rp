@@ -277,21 +277,33 @@ router.get('/transactions', async (req, res) => {
 });
 
 // Jedan red po materijalu: zbir svih redova stanja (stari podmaterijali se sabiraju dok ih migracija ne spoji).
+export function stockByCompany(stocks) {
+  const map = new Map();
+  for (const row of stocks || []) {
+    const key = row.companyId || null;
+    map.set(key, (map.get(key) || 0) + toNumber(row.stockKg, 0));
+  }
+  return [...map].map(([companyId, stockKg]) => ({ companyId, stockKg }));
+}
+
 router.get('/grid', async (req, res) => {
   const companyId = req.activeCompanyId || req.userCompanyId || null;
+  // admin dobija i raspodjelu po svim lokacijama (kolone Pale / Banja Luka / ...); ostali samo svoju
+  const withLocations = req.userRole === 'admin';
   const materials = await prisma.material.findMany({
     // i obrisani (arhivirani) materijali kojima je ostalo stanje, da se vide i mogu obrisati do kraja
     where: { OR: [{ archived: false }, { inventoryStocks: { some: { NOT: { stockKg: 0 } } } }] },
     include: {
       categoryRef: true,
       subcategoryRef: { include: { category: true } },
-      inventoryStocks: { where: companyId ? { companyId } : {} },
+      inventoryStocks: { where: companyId && !withLocations ? { companyId } : {} },
     },
     orderBy: { code: 'asc' },
   });
   const rows = materials.map((material) => {
     const category = material.categoryRef?.name || material.subcategoryRef?.category?.name || parseCategoryPath(material.category).categoryName;
-    const stocks = material.inventoryStocks || [];
+    const allStocks = material.inventoryStocks || [];
+    const stocks = companyId ? allStocks.filter((row) => row.companyId === companyId) : allStocks;
     const stockKg = stocks.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
     const positive = stocks.filter((row) => toNumber(row.stockKg, 0) > 0);
     const positiveKg = positive.reduce((sum, row) => sum + toNumber(row.stockKg, 0), 0);
@@ -316,6 +328,7 @@ router.get('/grid', async (req, res) => {
       mktPrice,
       margin: (mktPrice - avgBuyPrice) * stockKg,
       zones: [...zones].map(([zone, kg]) => ({ zone, stockKg: kg })),
+      ...(withLocations ? { byCompany: stockByCompany(allStocks) } : {}),
     };
   });
   res.json({ data: rows });

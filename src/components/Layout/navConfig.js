@@ -25,18 +25,6 @@ import {
  */
 export const NAV_GROUPS = [
     {
-        id: 'pregled',
-        title: 'Pregled',
-        icon: LayoutDashboard,
-        bg: '#eef1ff',
-        fg: '#3445c2',
-        roles: ['owner'],
-        items: [
-            { name: 'Pregled poslovanja', path: '/dashboard', icon: LayoutDashboard },
-            { name: 'Analitika ulaz/izlaz', path: '/reports', icon: BarChart3 },
-        ],
-    },
-    {
         id: 'vaga',
         title: 'Vaga',
         icon: Scale,
@@ -44,8 +32,8 @@ export const NAV_GROUPS = [
         fg: '#1f55d6',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Vaganje', path: '/gate', icon: Scale },
-            { name: 'Najave prijema', path: '/gate/announcements', icon: CalendarClock },
+            { name: 'Vaganje', path: '/gate', icon: Scale, desc: 'Mjerenja, zatvaranje i štampa' },
+            { name: 'Najave prijema', path: '/gate/announcements', icon: CalendarClock, desc: 'Ko dolazi i kada' },
         ],
     },
     {
@@ -56,8 +44,8 @@ export const NAV_GROUPS = [
         fg: '#137147',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Fizička lica', path: '/gate/walk-in', icon: HandCoins },
-            { name: 'Pravna lica', path: '/gate/walk-in-legal', icon: Building2 },
+            { name: 'Fizička lica', path: '/gate/walk-in', icon: HandCoins, desc: 'Otkup od građana, isplata' },
+            { name: 'Pravna lica', path: '/gate/walk-in-legal', icon: Building2, desc: 'Otkup od firmi (dobavljača)' },
         ],
     },
     {
@@ -68,8 +56,8 @@ export const NAV_GROUPS = [
         fg: '#a35e0a',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Materijali i stanje', path: '/inventory', icon: Boxes },
-            { name: 'Analiza i knjiženje', path: '/inventory/transactions', icon: ArrowLeftRight },
+            { name: 'Materijali i stanje', path: '/inventory', icon: Boxes, desc: 'Katalog, cijene i stanje' },
+            { name: 'Analiza i knjiženje', path: '/inventory/transactions', icon: ArrowLeftRight, desc: 'Ulazi, izlazi, konverzije' },
         ],
     },
     {
@@ -80,8 +68,8 @@ export const NAV_GROUPS = [
         fg: '#0d6f66',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Dobavljači', path: '/sourcing/suppliers', icon: Factory },
-            { name: 'Narudžbe', path: '/sourcing/contracts', icon: ClipboardList },
+            { name: 'Dobavljači', path: '/sourcing/suppliers', icon: Factory, desc: 'Partneri i njihove isporuke' },
+            { name: 'Narudžbe', path: '/sourcing/contracts', icon: ClipboardList, desc: 'Kupovina i prodaja po planu' },
         ],
     },
     {
@@ -92,21 +80,34 @@ export const NAV_GROUPS = [
         fg: '#a8492a',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Prodaja na malo', path: '/gate/retail', icon: Store },
-            { name: 'Prodajni nalozi', path: '/sales', icon: PackageCheck, roles: ['owner'] },
+            { name: 'Prodaja na malo', path: '/gate/retail', icon: Store, desc: 'Prodaja bez vage, naplata' },
+            { name: 'Prodajni nalozi', path: '/sales', icon: PackageCheck, roles: ['owner'], desc: 'Nalozi i izdavanje robe' },
+        ],
+    },
+    {
+        id: 'pregled',
+        title: 'Pregled',
+        icon: LayoutDashboard,
+        bg: '#eef1ff',
+        fg: '#3445c2',
+        roles: ['owner'],
+        items: [
+            { name: 'Pregled poslovanja', path: '/dashboard', icon: LayoutDashboard, desc: 'Brojke, tok robe i narudžbe' },
+            { name: 'Analitika ulaz/izlaz', path: '/reports', icon: BarChart3, desc: 'Kretanje po danima i štampa' },
         ],
     },
     {
         id: 'admin',
         title: 'Administracija',
+        short: 'Admin',
         icon: ShieldCheck,
         bg: '#f0f0ee',
         fg: '#3a3f47',
         roles: ['owner'],
         items: [
-            { name: 'Korisnici', path: '/system/users', icon: Users },
-            { name: 'Kontakt poruke', path: '/system/messages', icon: Mail },
-            { name: 'Dnevnik radnji', path: '/system/logs', icon: History },
+            { name: 'Korisnici', path: '/system/users', icon: Users, desc: 'Pristup, uloge i PIN' },
+            { name: 'Kontakt poruke', path: '/system/messages', icon: Mail, desc: 'Upiti sa web stranice' },
+            { name: 'Dnevnik radnji', path: '/system/logs', icon: History, desc: 'Ko je šta radio i kada' },
         ],
     },
 ];

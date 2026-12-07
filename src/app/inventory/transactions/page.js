@@ -26,7 +26,6 @@ function matLabel(material) {
 export default function TransactionsPage() {
     const [transactions, setTransactions] = useState([]);
     const [materials, setMaterials] = useState([]);
-    const [formVisible, setFormVisible] = useState(false);
     const [formData, setFormData] = useState({
         materialId: '',
         quantity: '',
@@ -134,7 +133,6 @@ export default function TransactionsPage() {
                 note: '',
             });
             setSortingOutputs([{ materialId: '', materialLabel: '', quantity: '' }]);
-            setFormVisible(false);
         } catch (err) {
             console.error(err);
             const message = err?.response?.data?.error;
@@ -189,8 +187,7 @@ export default function TransactionsPage() {
         <div className="ui-page">
             <PageHeader
                 title="Analiza i knjiženje"
-                subtitle="Ulazi, izlazi, konverzije i sortiranja na skladištu · zadnjih 200 knjiženja za lokaciju"
-                actions={<Button icon={Plus} onClick={() => { setSubmitError(''); setFormVisible(true); }}>Nova transakcija</Button>}
+                subtitle="Svako kretanje na skladištu — sa vage, otkupa, prodaje ili ručno · zadnjih 200 knjiženja za lokaciju"
             />
 
             <div className="ui-kpi-strip">
@@ -200,57 +197,139 @@ export default function TransactionsPage() {
                 <StatCard label="Ukupno knjiženja" icon={ArrowLeftRight} value={fmtNum(transactions.length)} />
             </div>
 
-            <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <Segmented
-                        options={[
-                            { value: 'ALL', label: 'Sve' },
-                            { value: 'IN', label: 'Ulaz' },
-                            { value: 'OUT', label: 'Izlaz' },
-                            { value: 'PROC', label: 'Konverzija / sortiranje' },
-                            { value: 'ADJ', label: 'Korekcije' },
-                        ]}
-                        value={groupFilter}
-                        onChange={setGroupFilter}
-                        ariaLabel="Tip knjiženja"
-                    />
-                    <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži šifru, materijal, napomenu..." />
-                </div>
-                {visibleTx.length === 0 ? (
-                    <EmptyState title={transactions.length ? 'Nema knjiženja za odabrane filtere' : 'Nema transakcija za odabranu lokaciju'} />
-                ) : (
-                    <div className="ui-table-wrap" style={{ maxHeight: 640 }}>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Šifra</th>
-                                    <th>Datum</th>
-                                    <th>Tip</th>
-                                    <th>Materijal</th>
-                                    <th className="num">Količina</th>
-                                    <th className="num">Cijena / kg</th>
-                                    <th className="num">Ukupno</th>
-                                    <th>Napomena</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleTx.map((row) => (
-                                    <tr key={row.id} onClick={() => setDetailTx(row)} style={{ cursor: 'pointer' }}>
-                                        <td className="font-code" style={{ fontSize: 12 }}>{row.code}</td>
-                                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.createdAt)}</td>
-                                        <td><Badge tone={typeTone[typeGroup(row)]}>{typeLabel(row)}</Badge></td>
-                                        <td style={{ fontWeight: 500 }}>{row.material ? matLabel(row.material) : row.materialId}</td>
-                                        <td className="num" style={{ fontWeight: 600 }}>{fmtKg(row.quantityKg, 2)}</td>
-                                        <td className="num">{fmtNum(row.unitPrice, 2)}</td>
-                                        <td className="num">{fmtMoney(row.total)}</td>
-                                        <td className="muted" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.note || '—'}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+            <div className="tx-grid">
+                <Card flush>
+                    <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border-soft)' }}>
+                        <Segmented
+                            options={[
+                                { value: 'ALL', label: 'Sve' },
+                                { value: 'IN', label: 'Ulaz' },
+                                { value: 'OUT', label: 'Izlaz' },
+                                { value: 'PROC', label: 'Konverzija / sortiranje' },
+                                { value: 'ADJ', label: 'Korekcije' },
+                            ]}
+                            value={groupFilter}
+                            onChange={setGroupFilter}
+                            ariaLabel="Tip knjiženja"
+                        />
+                        <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži šifru, materijal, napomenu..." />
                     </div>
-                )}
-            </Card>
+                    {visibleTx.length === 0 ? (
+                        <EmptyState title={transactions.length ? 'Nema knjiženja za odabrane filtere' : 'Nema transakcija za odabranu lokaciju'} />
+                    ) : (
+                        <div className="ui-table-wrap" style={{ maxHeight: 640 }}>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Šifra</th>
+                                        <th>Datum</th>
+                                        <th>Tip</th>
+                                        <th>Materijal</th>
+                                        <th className="num">Količina</th>
+                                        <th className="num">Cijena / kg</th>
+                                        <th className="num">Ukupno</th>
+                                        <th>Napomena</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {visibleTx.map((row) => (
+                                        <tr key={row.id} onClick={() => setDetailTx(row)} style={{ cursor: 'pointer' }}>
+                                            <td className="font-code" style={{ fontSize: 12 }}>{row.code}</td>
+                                            <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.createdAt)}</td>
+                                            <td><Badge tone={typeTone[typeGroup(row)]}>{typeLabel(row)}</Badge></td>
+                                            <td style={{ fontWeight: 500 }}>{row.material ? matLabel(row.material) : row.materialId}</td>
+                                            <td className="num" style={{ fontWeight: 600 }}>{fmtKg(row.quantityKg, 2)}</td>
+                                            <td className="num">{fmtNum(row.unitPrice, 2)}</td>
+                                            <td className="num">{fmtMoney(row.total)}</td>
+                                            <td className="muted" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.note || '—'}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </Card>
+
+                <aside className="ui-card tx-panel" aria-label="Novo knjiženje">
+                    <h2>Novo knjiženje</h2>
+                    <p className="muted">Ručno, za aktivnu lokaciju</p>
+                        <form onSubmit={handleSubmit} className="stack" style={{ gap: 16 }}>
+                            <div className="tx-types" role="radiogroup" aria-label="Vrsta knjiženja">
+                                {[['purchase', 'Nabavka'], ['sale', 'Prodaja'], ['conversion', 'Konverzija'], ['sorting', 'Sortiranje']].map(([value, label]) => (
+                                    <button key={value} type="button" role="radio" aria-checked={formData.type === value} className="tx-type" onClick={() => setFormData({ ...formData, type: value })}>{label}</button>
+                                ))}
+                            </div>
+                            <div className="stack" style={{ gap: 14 }}>
+                                <Field label={isProcess ? 'Ulazni materijal (skida se sa stanja)' : 'Materijal'} required>
+                                    {materialButton(formData.materialLabel, 'Odaberi iz kataloga materijala', () => { setPickerTarget('input'); setMaterialPickerOpen(true); })}
+                                </Field>
+                                <Field label={isProcess ? 'Ulazna količina (kg)' : 'Količina (kg)'} required>
+                                    <input type="number" className="ui-input font-mono" value={formData.quantity} onChange={(e) => setFormData({ ...formData, quantity: e.target.value })} required />
+                                </Field>
+                            </div>
+
+                            {formData.type === 'conversion' && (
+                                <div className="stack" style={{ gap: 14 }}>
+                                    <Field label="Izlazni materijal (dodaje se na stanje)" required>
+                                        {materialButton(formData.outputMaterialLabel, 'Odaberi izlazni materijal', () => { setPickerTarget('output'); setMaterialPickerOpen(true); })}
+                                    </Field>
+                                    <Field label="Izlazna količina (kg)" required>
+                                        <input type="number" className="ui-input font-mono" value={formData.outputQuantity} onChange={(e) => setFormData({ ...formData, outputQuantity: e.target.value })} required />
+                                    </Field>
+                                </div>
+                            )}
+
+                            {formData.type === 'sorting' && (
+                                <div className="ui-card" style={{ padding: 14, background: 'var(--surface-2)' }}>
+                                    <div className="row-between" style={{ marginBottom: 10 }}>
+                                        <b>Izlazne stavke sortiranja</b>
+                                        <Button
+                                            variant="soft"
+                                            size="sm"
+                                            icon={Plus}
+                                            onClick={() => setSortingOutputs((current) => [...current, { materialId: '', materialLabel: '', quantity: '' }])}
+                                        >
+                                            Dodaj izlaz
+                                        </Button>
+                                    </div>
+                                    <div className="stack" style={{ gap: 8 }}>
+                                        {sortingOutputs.map((row, index) => (
+                                            <div key={`sorting-output-${index}`} className="tx-sort-row">
+                                                {materialButton(row.materialLabel, `Izlazni materijal #${index + 1}`, () => { setPickerTarget(`sorting-${index}`); setMaterialPickerOpen(true); })}
+                                                <input
+                                                    type="number"
+                                                    className="ui-input font-mono"
+                                                    placeholder="kg"
+                                                    value={row.quantity}
+                                                    onChange={(event) => updateSortingOutput(index, { quantity: event.target.value })}
+                                                    required
+                                                    aria-label={`Količina izlaza ${index + 1}`}
+                                                />
+                                                {sortingOutputs.length > 1 ? (
+                                                    <Button
+                                                        variant="ghost"
+                                                        icon={Trash2}
+                                                        aria-label="Ukloni stavku"
+                                                        onClick={() => setSortingOutputs((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                                                    />
+                                                ) : <span />}
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: sortingRemaining === 0 ? 'var(--success-ink)' : 'var(--warning-ink)' }}>
+                                        Preostalo za raspodjelu: {fmtNum(sortingRemaining, 2)} kg
+                                    </div>
+                                </div>
+                            )}
+
+                            <Field label="Napomena">
+                                <input className="ui-input" value={formData.note} onChange={(e) => setFormData({ ...formData, note: e.target.value })} />
+                            </Field>
+                            {submitError && <Alert tone="danger">{submitError}</Alert>}
+                            <Button type="submit" size="lg" block>Proknjiži</Button>
+                        </form>
+                </aside>
+            </div>
 
             <Modal open={Boolean(detailTx)} onClose={() => setDetailTx(null)} title={detailTx ? `Knjiženje ${detailTx.code}` : ''} subtitle={detailTx ? typeLabel(detailTx) : ''} width={560}>
                 {detailTx && (
@@ -274,89 +353,6 @@ export default function TransactionsPage() {
                 )}
             </Modal>
 
-            <Modal open={formVisible} onClose={() => setFormVisible(false)} title="Nova transakcija" subtitle="Ručno knjiženje na skladištu za aktivnu lokaciju" width={680}>
-                <form onSubmit={handleSubmit} className="stack" style={{ gap: 16 }}>
-                    <Field label="Tip transakcije">
-                        <select className="ui-input" value={formData.type} onChange={(e) => setFormData({ ...formData, type: e.target.value })}>
-                            <option value="purchase">Nabavka (ulaz)</option>
-                            <option value="sale">Prodaja (izlaz)</option>
-                            <option value="conversion">Konverzija (npr. kablovi → bakar)</option>
-                            <option value="sorting">Sortiranje (1 ulaz → više izlaza)</option>
-                        </select>
-                    </Field>
-                    <div className="ui-form-grid">
-                        <Field label={isProcess ? 'Ulazni materijal (skida se sa stanja)' : 'Materijal'} required>
-                            {materialButton(formData.materialLabel, 'Odaberi iz kataloga materijala', () => { setPickerTarget('input'); setMaterialPickerOpen(true); })}
-                        </Field>
-                        <Field label={isProcess ? 'Ulazna količina (kg)' : 'Količina (kg)'} required>
-                            <input type="number" className="ui-input font-mono" value={formData.quantity} onChange={(e) => setFormData({ ...formData, quantity: e.target.value })} required />
-                        </Field>
-                    </div>
-
-                    {formData.type === 'conversion' && (
-                        <div className="ui-form-grid">
-                            <Field label="Izlazni materijal (dodaje se na stanje)" required>
-                                {materialButton(formData.outputMaterialLabel, 'Odaberi izlazni materijal', () => { setPickerTarget('output'); setMaterialPickerOpen(true); })}
-                            </Field>
-                            <Field label="Izlazna količina (kg)" required>
-                                <input type="number" className="ui-input font-mono" value={formData.outputQuantity} onChange={(e) => setFormData({ ...formData, outputQuantity: e.target.value })} required />
-                            </Field>
-                        </div>
-                    )}
-
-                    {formData.type === 'sorting' && (
-                        <div className="ui-card" style={{ padding: 14, background: 'var(--surface-2)' }}>
-                            <div className="row-between" style={{ marginBottom: 10 }}>
-                                <b>Izlazne stavke sortiranja</b>
-                                <Button
-                                    variant="soft"
-                                    size="sm"
-                                    icon={Plus}
-                                    onClick={() => setSortingOutputs((current) => [...current, { materialId: '', materialLabel: '', quantity: '' }])}
-                                >
-                                    Dodaj izlaz
-                                </Button>
-                            </div>
-                            <div className="stack" style={{ gap: 8 }}>
-                                {sortingOutputs.map((row, index) => (
-                                    <div key={`sorting-output-${index}`} className="tx-sort-row">
-                                        {materialButton(row.materialLabel, `Izlazni materijal #${index + 1}`, () => { setPickerTarget(`sorting-${index}`); setMaterialPickerOpen(true); })}
-                                        <input
-                                            type="number"
-                                            className="ui-input font-mono"
-                                            placeholder="kg"
-                                            value={row.quantity}
-                                            onChange={(event) => updateSortingOutput(index, { quantity: event.target.value })}
-                                            required
-                                            aria-label={`Količina izlaza ${index + 1}`}
-                                        />
-                                        {sortingOutputs.length > 1 ? (
-                                            <Button
-                                                variant="ghost"
-                                                icon={Trash2}
-                                                aria-label="Ukloni stavku"
-                                                onClick={() => setSortingOutputs((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                                            />
-                                        ) : <span />}
-                                    </div>
-                                ))}
-                            </div>
-                            <div style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: sortingRemaining === 0 ? 'var(--success-ink)' : 'var(--warning-ink)' }}>
-                                Preostalo za raspodjelu: {fmtNum(sortingRemaining, 2)} kg
-                            </div>
-                        </div>
-                    )}
-
-                    <Field label="Napomena">
-                        <input className="ui-input" value={formData.note} onChange={(e) => setFormData({ ...formData, note: e.target.value })} />
-                    </Field>
-                    {submitError && <Alert tone="danger">{submitError}</Alert>}
-                    <div className="ui-modal-footer" style={{ marginTop: 0 }}>
-                        <Button variant="secondary" onClick={() => setFormVisible(false)}>Odustani</Button>
-                        <Button type="submit">Izvrši knjiženje</Button>
-                    </div>
-                </form>
-            </Modal>
 
             <MaterialPicker
                 open={materialPickerOpen}
@@ -399,8 +395,16 @@ export default function TransactionsPage() {
                 .tx-material-btn { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; color: var(--text-3); overflow: hidden; white-space: nowrap; }
                 .tx-material-btn svg { color: var(--primary); flex-shrink: 0; }
                 .tx-material-btn span { overflow: hidden; text-overflow: ellipsis; }
-                .tx-material-btn[data-selected='true'] { color: var(--text); font-weight: 600; background: var(--primary-50); border-color: var(--primary-200); }
-                .tx-sort-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 36px; gap: 8px; }
+                .tx-material-btn[data-selected='true'] { color: var(--text); font-weight: 600; border-color: var(--ink); }
+                .tx-sort-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 36px; gap: 8px; }
+                .tx-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+                .tx-panel { padding: 20px 22px; position: sticky; top: 0; }
+                .tx-panel h2 { font-size: 15px; font-weight: 600; }
+                .tx-panel > p { font-size: 13px; margin: 2px 0 16px; }
+                .tx-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+                .tx-type { height: 40px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 13.5px; font-weight: 500; color: var(--text); }
+                .tx-type[aria-checked='true'] { border: 1.5px solid var(--ink); background: #f7f7f5; font-weight: 600; }
+                @media (max-width: 1100px) { .tx-grid { grid-template-columns: minmax(0, 1fr); } .tx-panel { position: static; } }
             `}</style>
         </div>
     );

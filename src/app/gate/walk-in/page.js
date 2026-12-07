@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { ChevronRight, Package, Plus, Printer, RotateCcw } from 'lucide-react';
 import api from '@/lib/api';
 import MaterialPicker from '@/components/UI/MaterialPicker';
@@ -406,13 +405,9 @@ export default function WalkInPOS({ legal = false }) {
         <div className="ui-page walkin-page">
             <div className="ui-page-header">
                 <div style={{ minWidth: 0 }}>
-                    <h1 className="ui-page-title">Direktan otkup</h1>
+                    <h1 className="ui-page-title">{legal ? 'Otkup od pravnih lica' : 'Otkup od fizičkih lica'}</h1>
                     <div className="ui-page-subtitle">Bez vage na kapiji — kilaža se upisuje ručno, roba ide na stanje, isplata se štampa</div>
                 </div>
-                <nav className="walkin-switch no-print" aria-label="Vrsta prodavca">
-                    <Link href="/gate/walk-in" aria-current={!legal ? 'page' : undefined}>Fizičko lice</Link>
-                    <Link href="/gate/walk-in-legal" aria-current={legal ? 'page' : undefined}>Pravno lice</Link>
-                </nav>
             </div>
 
             <div className="walkin-grid">
@@ -587,9 +582,6 @@ export default function WalkInPOS({ legal = false }) {
             />
 
             <style>{`
-                .walkin-switch { display: flex; padding: 4px; background: #ededea; border-radius: 12px; }
-                .walkin-switch a { display: flex; align-items: center; height: 38px; padding: 0 18px; border-radius: 9px; font-weight: 500; color: #5b6068; }
-                .walkin-switch a[aria-current='page'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(15,18,24,.12); }
                 .walkin-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
                 .walkin-main { overflow: hidden; }
                 .walkin-section { padding: 20px 22px; border-bottom: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 14px; }
@@ -652,8 +644,6 @@ export default function WalkInPOS({ legal = false }) {
                     .walkin-list { max-height: none; }
                 }
                 @media (max-width: 720px) {
-                    .walkin-switch { width: 100%; }
-                    .walkin-switch a { flex: 1; justify-content: center; }
                     .walkin-section { padding: 16px; }
                     .walkin-fields { grid-template-columns: minmax(0, 1fr); }
                     .walkin-add { flex: 1 1 100%; }
