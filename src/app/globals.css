@@ -348,14 +348,10 @@ tbody tr:last-child td {
 }
 
 .hd-brand-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font: 700 14px var(--font-display);
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 7px;
 }
 
 .hd-brand-name {
@@ -614,15 +610,25 @@ tbody tr:last-child td {
 }
 
 .sb-mark {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 8px;
-  background: #fff;
-  color: var(--ink);
-  display: grid;
-  place-items: center;
-  font: 700 15px var(--font-display);
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.sb-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.sb-brand-text small {
+  font: 500 11px var(--font-family);
+  letter-spacing: 0;
+  color: #7c838d;
 }
 
 .sb-nav {
@@ -731,7 +737,10 @@ tbody tr:last-child td {
 .sb[data-collapsed='true'] .sb-brand {
   justify-content: center;
   padding: 0;
-  font-size: 0;
+}
+
+.sb[data-collapsed='true'] .sb-brand-text {
+  display: none;
 }
 
 .sb[data-collapsed='true'] .sb-link {

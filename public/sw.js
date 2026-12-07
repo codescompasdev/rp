@@ -1,4 +1,4 @@
-const CACHE_NAME = 'milkus-pwa-v2'; // nova verzija briše stari keš sa zastarjelim podacima
+const CACHE_NAME = 'milkus-pwa-v3'; // nova verzija briše stari keš sa zastarjelim podacima
 const APP_SHELL = ['/', '/manifest.webmanifest', '/pwa-icon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -108,8 +108,11 @@ export default function LoginPage() {
         <div className={styles.authContainer}>
             <aside className={styles.brandPanel}>
                 <div className={styles.brandTop}>
-                    <div className={styles.logo}>M</div>
-                    <div className={styles.brandName}>Milkus</div>
+                    <img src="/logo.svg" alt="" className={styles.logo} width={44} height={44} />
+                    <div>
+                        <div className={styles.brandName}>Milkus</div>
+                        <div className={styles.brandBy}>by Compas Codes</div>
+                    </div>
                 </div>
                 <div>
                     <h2 className={styles.brandTitle}>Svaki kilogram.<br /><span>Pod kontrolom.</span></h2>
@@ -120,7 +123,7 @@ export default function LoginPage() {
                         <li><ClipboardList size={18} /> Narudžbe i dnevnik svake radnje</li>
                     </ul>
                 </div>
-                <div className={styles.brandFoot}><span>Pale · Banja Luka · Bijeljina</span><span>© {new Date().getFullYear()} Milkus d.o.o.</span></div>
+                <div className={styles.brandFoot}><span>Pale · Banja Luka · Bijeljina</span><span>© {new Date().getFullYear()} Compas Codes</span></div>
             </aside>
 
             <main className={styles.formPanel}>

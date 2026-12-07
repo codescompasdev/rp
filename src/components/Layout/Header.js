@@ -362,7 +362,7 @@ const Header = () => {
         <>
         <header className="app-header">
             <Link href="/" className="hd-brand" aria-label="Milkus — početna" aria-current={pathname === '/' ? 'page' : undefined}>
-                <span className="hd-brand-mark" aria-hidden="true">M</span>
+                <img src="/logo.svg" alt="" className="hd-brand-mark" width={30} height={30} />
                 <span className="hd-brand-name">Milkus</span>
             </Link>
 

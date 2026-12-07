@@ -24,8 +24,8 @@ export default function Sidebar({ role, collapsed, onToggle }) {
     return (
         <aside className="sb" data-collapsed={collapsed} aria-label="Glavni meni">
             <Link href="/" className="sb-brand" aria-label="Milkus — početna">
-                <span className="sb-mark" aria-hidden="true">M</span>
-                <span className="sb-brand-text">Milkus</span>
+                <img src="/logo.svg" alt="" className="sb-mark" width={32} height={32} />
+                <span className="sb-brand-text"><b>Milkus</b><small>by Compas Codes</small></span>
             </Link>
 
             <nav className="sb-nav">
