@@ -193,7 +193,7 @@ export default function TransactionsPage() {
                 actions={<Button icon={Plus} onClick={() => { setSubmitError(''); setFormVisible(true); }}>Nova transakcija</Button>}
             />
 
-            <div className="ui-kpi-grid">
+            <div className="ui-kpi-strip">
                 <StatCard label="Ulaz (nabavka)" icon={ArrowDownToLine} value={fmtWeight(sumKg('IN'))} hint={`vrijednost ${fmtMoney(purchaseValue, 0)}`} />
                 <StatCard label="Izlaz (prodaja)" icon={ArrowUpFromLine} tone="orange" value={fmtWeight(sumKg('OUT'))} />
                 <StatCard label="Konverzije i sortiranja" icon={Shuffle} value={fmtNum(transactions.filter((row) => typeGroup(row) === 'PROC').length)} hint="knjiženja" />

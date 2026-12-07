@@ -1,28 +1,26 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarClock, Package, Pencil, Plus, Truck } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Package, Pencil, Plus } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
-import PageHeader from '@/components/UI/PageHeader';
-import Card from '@/components/UI/Card';
-import StatCard from '@/components/UI/StatCard';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
 import Segmented from '@/components/UI/Segmented';
-import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge, StatusBadge } from '@/components/UI/Badge';
 import api from '@/lib/api';
-import { fmtDate, fmtKg, fmtNum, fmtWeight, localYmd } from '@/lib/format';
+import { fmtDate, fmtDayShort, fmtKg, fmtLongDate, fmtWeight, localYmd } from '@/lib/format';
 import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+
+const WEEK_DAYS = ['Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub', 'Ned'];
+const arrivals = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'dolazak' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'dolaska' : 'dolazaka');
 
 export default function AnnouncementsPage() {
     const [announcementsList, setAnnouncementsList] = useState([]);
     const [suppliers, setSuppliers] = useState([]);
     const [materials, setMaterials] = useState([]);
     const [contracts, setContracts] = useState([]);
-    const [showNew, setShowNew] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [editingAnn, setEditingAnn] = useState(null);
     const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
@@ -31,10 +29,27 @@ export default function AnnouncementsPage() {
     const [createSupplierOpen, setCreateSupplierOpen] = useState(false);
     const [newSupplierName, setNewSupplierName] = useState('');
     const [loading, setLoading] = useState(false);
-    const [formData, setFormData] = useState({ supplierId: '', contract: '', expectedKg: '', truck: '', expectedDate: '' });
+    const [formData, setFormData] = useState({ supplierId: '', contract: '', expectedKg: '', truck: '', expectedDate: localYmd(), expectedTime: '' });
     const [formError, setFormError] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
     const [search, setSearch] = useState('');
+    const [weekOffset, setWeekOffset] = useState(0);
+    const [dayFilter, setDayFilter] = useState(() => localYmd());
+
+    // sedmica (pon–ned): broj dolazaka i očekivana količina po danu
+    const weekDays = useMemo(() => {
+        const monday = new Date();
+        monday.setHours(0, 0, 0, 0);
+        monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
+        return Array.from({ length: 7 }, (_, i) => {
+            const d = new Date(monday);
+            d.setDate(monday.getDate() + i);
+            const ymd = localYmd(d);
+            const items = announcementsList.filter((a) => a.expectedDate && localYmd(new Date(a.expectedDate)) === ymd);
+            return { ymd, label: WEEK_DAYS[i], count: items.length, kg: items.reduce((sum, a) => sum + Number(a.expectedKg || 0), 0) };
+        });
+    }, [announcementsList, weekOffset]);
+    const weekMaxKg = Math.max(1, ...weekDays.map((d) => d.kg));
 
     const materialsByCode = useMemo(() => {
         const map = new Map();
@@ -108,14 +123,14 @@ export default function AnnouncementsPage() {
                 expectedKg: Number(formData.expectedKg || 0),
                 contractId: formData.contract || null,
                 status: 'Najavljeno',
-                expectedDate: formData.expectedDate || new Date().toISOString(),
+                // datum + (opciono) termin dolaska, po lokalnom vremenu
+                expectedDate: formData.expectedDate ? new Date(`${formData.expectedDate}T${formData.expectedTime || '00:00'}`).toISOString() : new Date().toISOString(),
                 truck: formData.truck || '',
             });
             const refreshed = await api.get('/gate/announcements');
             setAnnouncementsList(refreshed.data?.data || []);
-            setFormData((prev) => ({ ...prev, contract: '', expectedKg: '', truck: '', expectedDate: '' }));
+            setFormData((prev) => ({ ...prev, contract: '', expectedKg: '', truck: '', expectedTime: '' }));
             setSelectedMaterial(null);
-            setShowNew(false);
         } catch (error) {
             setFormError(error?.response?.data?.error || 'Kreiranje najave nije uspjelo.');
         } finally {
@@ -159,92 +174,120 @@ export default function AnnouncementsPage() {
     const statusOptions = [{ value: 'ALL', label: 'Sve' }, ...[...new Set(announcementsList.map((a) => a.status).filter(Boolean))].map((st) => ({ value: st, label: st }))];
     const visible = announcementsList.filter((a) => {
         if (statusFilter !== 'ALL' && a.status !== statusFilter) return false;
+        if (dayFilter && (!a.expectedDate || localYmd(new Date(a.expectedDate)) !== dayFilter)) return false;
         const q = search.trim().toLowerCase();
         if (!q) return true;
         return [a.code, supplierName(a), a.material?.code, a.material?.name, a.truck, a.contract?.code].join(' ').toLowerCase().includes(q);
     });
-    const pending = announcementsList.filter((a) => a.status === 'Najavljeno');
     const contractChoices = (currentId) => contracts.filter((c) => (c.direction || 'BUY') === 'BUY' || c.id === currentId);
+
+    const termOf = (a) => {
+        if (!a.expectedDate) return '—';
+        const d = new Date(a.expectedDate);
+        return d.getHours() || d.getMinutes() ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '—';
+    };
+    const dayTitle = dayFilter ? fmtLongDate(new Date(`${dayFilter}T12:00`)) : 'Sve najave';
+    const sortedVisible = [...visible].sort((a, b) => new Date(a.expectedDate || 0) - new Date(b.expectedDate || 0));
+    const statusPill = (a) => {
+        if (isOverdue(a)) return <Badge tone="danger" dot>Kasni</Badge>;
+        if (a.status === 'Najavljeno') return <Badge tone={isToday(a) ? 'info' : 'neutral'} dot>{isToday(a) ? 'Očekuje se danas' : 'Očekuje se'}</Badge>;
+        return <StatusBadge status={a.status} />;
+    };
 
     return (
         <div className="ui-page">
-            <PageHeader
-                title="Najave prijema"
-                subtitle="Najavljeni dolasci dobavljača — portir ih vidi na kapiji, a pri vaganju se biraju iz liste"
-                actions={<Button icon={Plus} onClick={() => { setFormError(''); setShowNew(true); }}>Nova najava</Button>}
-            />
-
-            <div className="ui-kpi-grid">
-                <StatCard label="Na čekanju" icon={CalendarClock} value={fmtNum(pending.length)} hint="status Najavljeno" />
-                <StatCard label="Očekuje se danas" icon={Truck} tone="aqua" value={fmtNum(pending.filter(isToday).length)} />
-                <StatCard label="Očekivana količina" icon={Package} value={fmtWeight(pending.reduce((sum, a) => sum + Number(a.expectedKg || 0), 0))} hint="najave na čekanju" />
-                <StatCard label="U kašnjenju" icon={AlertTriangle} tone={pending.some(isOverdue) ? 'warning' : 'success'} value={fmtNum(pending.filter(isOverdue).length)} hint="prošao očekivani datum" />
+            <div className="ui-page-header">
+                <div style={{ minWidth: 0 }}>
+                    <h1 className="ui-page-title">Najave prijema</h1>
+                    <div className="ui-page-subtitle">Najavljeni dolasci — portir ih vidi na kapiji, a pri vaganju se biraju iz liste</div>
+                </div>
+                <div className="ui-page-actions no-print">
+                    <Button variant="secondary" icon={ChevronLeft} onClick={() => setWeekOffset((w) => w - 1)}>Prošla sedmica</Button>
+                    {weekOffset !== 0 && <Button variant="secondary" onClick={() => { setWeekOffset(0); setDayFilter(localYmd()); }}>Danas</Button>}
+                    <Button variant="secondary" iconRight={ChevronRight} onClick={() => setWeekOffset((w) => w + 1)}>Sljedeća</Button>
+                </div>
             </div>
 
-            <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <Segmented options={statusOptions} value={statusFilter} onChange={setStatusFilter} ariaLabel="Status" />
-                    <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži broj, dobavljača, materijal, tablice..." />
-                </div>
-                {visible.length === 0 ? (
-                    <EmptyState
-                        icon={CalendarClock}
-                        title={announcementsList.length ? 'Nema najava za odabrane filtere' : 'Još nema najava'}
-                        action={!announcementsList.length && <Button icon={Plus} onClick={() => setShowNew(true)}>Nova najava</Button>}
-                    />
-                ) : (
-                    <div className="ui-table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Broj</th>
-                                    <th>Dobavljač</th>
-                                    <th>Materijal</th>
-                                    <th className="num">Očekivano</th>
-                                    <th>Narudžba</th>
-                                    <th>Kamion</th>
-                                    <th>Datum</th>
-                                    <th>Status</th>
-                                    <th style={{ width: 52 }} />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visible.map((a) => (
-                                    <tr key={a.id}>
-                                        <td className="font-code" style={{ fontWeight: 600 }}>{a.code || a.id}</td>
-                                        <td style={{ fontWeight: 500 }}>{supplierName(a)}</td>
-                                        <td>{a.material ? `${a.material.code} · ${a.material.name}` : '-'}</td>
-                                        <td className="num">{fmtKg(a.expectedKg)}</td>
-                                        <td className="font-code">{a.contract?.code || <span className="muted">Spot</span>}</td>
-                                        <td className="font-code">{a.truck || <span className="muted">—</span>}</td>
-                                        <td>
-                                            <div className="row" style={{ gap: 6 }}>
-                                                {fmtDate(a.expectedDate)}
-                                                {isOverdue(a) && <Badge tone="warning">kasni</Badge>}
-                                                {!isOverdue(a) && isToday(a) && <Badge tone="info">danas</Badge>}
-                                            </div>
-                                        </td>
-                                        <td><StatusBadge status={a.status} /></td>
-                                        <td>
-                                            <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${a.code}`} title="Uredi" onClick={() => handleOpenEdit(a)} />
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </Card>
+            <section className="ann-week" aria-label="Najave po danima">
+                {weekDays.map((day) => (
+                    <button
+                        key={day.ymd}
+                        type="button"
+                        className="ann-day"
+                        aria-pressed={dayFilter === day.ymd}
+                        data-today={day.ymd === localYmd()}
+                        onClick={() => setDayFilter((f) => (f === day.ymd ? '' : day.ymd))}
+                    >
+                        <span className="ann-day-top"><span>{day.label}</span><span>{fmtDayShort(day.ymd)}</span></span>
+                        <b>{day.count} <small>{arrivals(day.count)}</small></b>
+                        <span className="ann-bar"><i style={{ width: `${day.kg / weekMaxKg * 100}%` }} /></span>
+                        <span className="ann-day-kg">{day.kg ? fmtWeight(day.kg) : 'bez najava'}</span>
+                    </button>
+                ))}
+            </section>
 
-            <Modal open={showNew} onClose={() => setShowNew(false)} title="Nova najava prijema" subtitle="Najava će biti vidljiva portiru na kapiji" width={720}>
-                <form onSubmit={handleSubmit}>
-                    <div className="ui-form-grid">
+            <div className="ann-grid">
+                <section className="ui-card ann-list">
+                    <div className="ann-list-head">
+                        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                            <h2>{dayTitle}</h2>
+                            {dayFilter && <button type="button" className="ui-btn ghost sm" onClick={() => setDayFilter('')}>Prikaži sve</button>}
+                        </div>
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <Segmented options={statusOptions} value={statusFilter} onChange={setStatusFilter} ariaLabel="Status" />
+                            <input className="ui-input ann-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Dobavljač, tablice, NAJ-broj" aria-label="Pretraga najava" />
+                        </div>
+                    </div>
+                    {sortedVisible.length === 0 ? (
+                        <EmptyState icon={CalendarClock} title={announcementsList.length ? 'Nema najava za ovaj dan' : 'Još nema najava'} text={announcementsList.length ? 'Odaberi drugi dan ili prikaži sve.' : 'Prvu najavu dodaj u formi desno.'} />
+                    ) : (
+                        <div className="ui-table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Termin</th>
+                                        <th>Dobavljač</th>
+                                        <th>Materijal</th>
+                                        <th className="num">Očekivano</th>
+                                        <th>Kamion</th>
+                                        <th>Status</th>
+                                        <th style={{ width: 48 }} />
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {sortedVisible.map((a) => (
+                                        <tr key={a.id}>
+                                            <td className="num" style={{ textAlign: 'left', fontWeight: 600 }}>{dayFilter ? termOf(a) : fmtDate(a.expectedDate)}</td>
+                                            <td>
+                                                <div style={{ fontWeight: 500 }}>{supplierName(a)}</div>
+                                                <div className="muted" style={{ fontSize: 12.5 }}>{a.code || a.id} · {a.contract?.code || 'bez narudžbe'}</div>
+                                            </td>
+                                            <td>{a.material?.name || '-'}</td>
+                                            <td className="num" style={{ fontWeight: 500 }}>{fmtKg(a.expectedKg)}</td>
+                                            <td className="num" style={{ textAlign: 'left' }}>{a.truck || <span className="muted">—</span>}</td>
+                                            <td>{statusPill(a)}</td>
+                                            <td>
+                                                <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${a.code}`} title="Uredi" onClick={() => handleOpenEdit(a)} />
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+
+                <section className="ui-card ann-form" id="nova-najava" aria-label="Nova najava">
+                    <h2>Nova najava</h2>
+                    <p className="muted">Odmah vidljiva portiru na kapiji</p>
+                    <form onSubmit={handleSubmit} className="stack" style={{ gap: 14 }}>
                         <Field label="Dobavljač" required>
                             <div className="ui-input-group">
                                 <input
                                     className="ui-input"
                                     list="ann-page-suppliers"
                                     value={supplierQuery}
+                                    placeholder="Počni kucati naziv…"
                                     onChange={(e) => {
                                         const value = e.target.value;
                                         setSupplierQuery(value);
@@ -252,41 +295,46 @@ export default function AnnouncementsPage() {
                                     }}
                                     required
                                 />
-                                <Button variant="secondary" icon={Plus} onClick={() => setCreateSupplierOpen(true)}>Novi</Button>
+                                <Button variant="secondary" icon={Plus} aria-label="Novi dobavljač" title="Novi dobavljač" onClick={() => setCreateSupplierOpen(true)} />
                             </div>
                             <datalist id="ann-page-suppliers">
                                 {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
                             </datalist>
                         </Field>
-                        <Field label="Narudžba">
+                        <Field label="Materijal" required>
+                            <button type="button" className="ui-input ann-material-btn" data-selected={Boolean(selectedMaterial)} onClick={() => setMaterialPickerOpen(true)}>
+                                <Package size={16} />
+                                <span>{selectedMaterial ? formatPickedMaterial(selectedMaterial) : 'npr. Željezo HMS 1/2'}</span>
+                            </button>
+                        </Field>
+                        <div className="ann-two">
+                            <Field label="Očekivano (kg)">
+                                <input type="number" min="0" className="ui-input" placeholder="0" value={formData.expectedKg} onChange={(e) => setFormData({ ...formData, expectedKg: e.target.value })} />
+                            </Field>
+                            <Field label="Tablice">
+                                <input type="text" className="ui-input" placeholder="A12-K-345" value={formData.truck} onChange={(e) => setFormData({ ...formData, truck: e.target.value })} />
+                            </Field>
+                        </div>
+                        <div className="ann-two">
+                            <Field label="Datum">
+                                <input type="date" className="ui-input" value={formData.expectedDate} onChange={(e) => setFormData({ ...formData, expectedDate: e.target.value })} />
+                            </Field>
+                            <Field label="Termin">
+                                <input type="time" className="ui-input" value={formData.expectedTime} onChange={(e) => setFormData({ ...formData, expectedTime: e.target.value })} />
+                            </Field>
+                        </div>
+                        <Field label="Narudžba (opciono)">
                             <select className="ui-input" value={formData.contract} onChange={(e) => setFormData({ ...formData, contract: e.target.value })}>
-                                <option value="">- Spot (bez narudžbe) -</option>
+                                <option value="">Bez narudžbe</option>
                                 {contractChoices(formData.contract).map((contract) => <option key={contract.id} value={contract.id}>{contract.code || contract.id} — {contract.supplier?.name || '-'}</option>)}
                             </select>
                         </Field>
-                        <Field label="Materijal" required span="all">
-                            <button type="button" className="ui-input ann-material-btn" data-selected={Boolean(selectedMaterial)} onClick={() => setMaterialPickerOpen(true)}>
-                                <Package size={16} />
-                                <span>{selectedMaterial ? formatPickedMaterial(selectedMaterial) : 'Odaberi materijal iz kataloga...'}</span>
-                            </button>
-                        </Field>
-                        <Field label="Očekivana količina (kg)">
-                            <input type="number" min="0" className="ui-input font-mono" value={formData.expectedKg} onChange={(e) => setFormData({ ...formData, expectedKg: e.target.value })} />
-                        </Field>
-                        <Field label="Tablice kamiona">
-                            <input type="text" className="ui-input font-code" placeholder="E55-K-991" value={formData.truck} onChange={(e) => setFormData({ ...formData, truck: e.target.value })} />
-                        </Field>
-                        <Field label="Očekivani datum">
-                            <input type="date" className="ui-input" value={formData.expectedDate} onChange={(e) => setFormData({ ...formData, expectedDate: e.target.value })} />
-                        </Field>
-                    </div>
-                    {formError && <Alert tone="danger" style={{ marginTop: 14 }}>{formError}</Alert>}
-                    <div className="ui-modal-footer">
-                        <Button variant="secondary" onClick={() => setShowNew(false)}>Odustani</Button>
-                        <Button type="submit" disabled={loading}>{loading ? 'Čuvanje...' : 'Kreiraj najavu'}</Button>
-                    </div>
-                </form>
-            </Modal>
+                        {formError && <Alert tone="danger">{formError}</Alert>}
+                        <Button type="submit" size="lg" block disabled={loading}>{loading ? 'Čuvanje...' : 'Sačuvaj najavu'}</Button>
+                    </form>
+                </section>
+            </div>
+
             <MaterialPicker open={materialPickerOpen} onClose={() => setMaterialPickerOpen(false)} onSelect={({ material }) => { setSelectedMaterial(material); setFormError(''); }} />
             <Modal open={createSupplierOpen} onClose={() => setCreateSupplierOpen(false)} title="Novi dobavljač" width={480} zIndex={3500}>
                 <Field label="Naziv dobavljača" required>
@@ -335,6 +383,33 @@ export default function AnnouncementsPage() {
                 .ann-material-btn { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; color: var(--text-2); font-weight: 500; }
                 .ann-material-btn svg { color: var(--primary); flex-shrink: 0; }
                 .ann-material-btn[data-selected='true'] { background: var(--primary-50); border-color: var(--primary-200); color: var(--text); font-weight: 600; }
+            `}</style>
+            <style>{`
+                .ann-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+                .ann-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+                .ann-list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 18px; border-bottom: 1px solid var(--border-soft); }
+                .ann-list-head h2 { font-size: 15px; font-weight: 600; }
+                .ann-search { width: 230px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .ann-form { padding: 20px 22px; position: sticky; top: 0; }
+                .ann-form h2 { font-size: 15px; font-weight: 600; }
+                .ann-form > p { font-size: 13px; margin: 2px 0 18px; }
+                .ann-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+                .ann-day { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); text-align: left; color: var(--text); }
+                .ann-day:hover:not(:disabled) { border-color: #d3d3ce; background: var(--surface); }
+                .ann-day[data-today='true'] .ann-day-top span:first-child { color: var(--text); font-weight: 600; }
+                .ann-day[aria-pressed='true'] .ann-day-top span:first-child { color: #fff; }
+                .ann-day[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+                .ann-day-top { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+                .ann-day[aria-pressed='true'] .ann-day-top, .ann-day[aria-pressed='true'] .ann-day-kg, .ann-day[aria-pressed='true'] small { color: #b4b9c0; }
+                .ann-day b { font: 600 24px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .ann-day small { font: 500 13px var(--font-family); letter-spacing: 0; color: var(--text-3); }
+                .ann-bar { height: 5px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+                .ann-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ink); }
+                .ann-day[aria-pressed='true'] .ann-bar { background: #2a2f37; }
+                .ann-day[aria-pressed='true'] .ann-bar i { background: #fff; }
+                .ann-day-kg { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                @media (max-width: 1100px) { .ann-grid { grid-template-columns: minmax(0, 1fr); } .ann-form { position: static; } }
+                @media (max-width: 900px) { .ann-week { grid-template-columns: repeat(7, minmax(92px, 1fr)); overflow-x: auto; padding-bottom: 4px; } .ann-search { width: 100%; } }
             `}</style>
         </div>
     );

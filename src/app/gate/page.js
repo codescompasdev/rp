@@ -17,6 +17,7 @@ import {
     RotateCcw,
     Save,
     Trash2,
+    Truck,
     Wifi,
 } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
@@ -54,6 +55,10 @@ function localYmd(d = new Date()) {
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
 }
+
+// "istovar / utovar" = vozilo između dva mjerenja; postavlja se dugmetom na vaganju (ruta kontrole robe)
+const UNLOAD_STATUS = 'Istovar / utovar';
+const UNLOAD_STATUS_RE = /istovar|utovar|inspekcija/i;
 
 function isTerminalTicketStatus(status) {
     const value = String(status || '').toLowerCase();
@@ -186,14 +191,14 @@ const DIRECTION_OPTIONS = [
 function WeighStep({ index, title, valueKg, liveKg, done, disabled, onClick }) {
     const state = done ? 'done' : disabled ? 'locked' : 'ready';
     const hint = {
-        done: disabled ? 'Sačuvano' : 'Sačuvano · klikni za ponovno vaganje',
+        done: disabled ? 'Sačuvano' : 'Sačuvano · klik za ponovno',
         ready: `na vagi sada ${fmtNum(liveKg)} kg`,
         locked: 'čeka 1. mjerenje',
     }[state];
     return (
         <button type="button" className="gate-step" data-state={state} onClick={onClick} disabled={disabled}>
             <span className="gate-step-title">
-                {index} · {title}
+                {/^\d/.test(title) ? title : `${index}. mjerenje · ${title}`}
                 {done && <Check size={15} strokeWidth={3} aria-label="završeno" />}
             </span>
             {state === 'ready'
@@ -706,6 +711,39 @@ export default function GatePage() {
         () => tickets.findIndex((ticket) => ticket.id === (activeTicket?.id || selectedTicketId)),
         [tickets, activeTicket, selectedTicketId]
     );
+    // tok vozila: 0 na kapiji, 1 prvo mjerenje, 2 istovar/utovar, 3 čeka zatvaranje (4 = zatvoreno danas)
+    const yardStage = (t) => {
+        const g = Number(t?.gross || 0) > 0;
+        const ta = Number(t?.tare || 0) > 0;
+        if (g && ta) return 3;
+        if (g || ta) return UNLOAD_STATUS_RE.test(String(t?.status || '')) ? 2 : 1;
+        return 0;
+    };
+    const yardTickets = useMemo(
+        () => tickets.filter((t) => !isTerminalTicketStatus(t.status)),
+        [tickets]
+    );
+    const stageCounts = useMemo(() => {
+        const counts = [0, 0, 0, 0, 0];
+        tickets.forEach((t) => {
+            if (String(t.status || '').toLowerCase() === 'zatvoren') counts[4] += 1;
+            else if (!isTerminalTicketStatus(t.status)) counts[yardStage(t)] += 1;
+        });
+        return counts;
+    }, [tickets]);
+    const [yardQuery, setYardQuery] = useState('');
+    const isAdminUser = String(authUser?.role || '').toLowerCase() === 'admin';
+    // zapisnik vaganja iz dnevnika radnji (dnevnik vidi samo admin)
+    const [ticketLog, setTicketLog] = useState([]);
+    const activeCode = activeTicket?.code || '';
+    useEffect(() => {
+        if (!isAdminUser || !activeCode) { setTicketLog([]); return undefined; }
+        let cancelled = false;
+        api.get('/audit-logs', { params: { search: activeCode, limit: 8 } })
+            .then((res) => { if (!cancelled) setTicketLog(normalizeApiList(res)); })
+            .catch(() => { if (!cancelled) setTicketLog([]); });
+        return () => { cancelled = true; };
+    }, [isAdminUser, activeCode, activeTicket?.status, activeTicket?.gross, activeTicket?.tare]);
     const tareWeight = useMemo(() => {
         const live = Number(liveWeight);
         if (Number.isFinite(live) && live > 0) {
@@ -979,6 +1017,18 @@ export default function GatePage() {
     };
 
     const droppedContractNote = (saved) => (activeTicket?.contractId && saved && !saved.contractId ? ' Narudžba je skinuta jer ne odgovara smjeru.' : '');
+
+    const handleMarkUnload = async () => {
+        if (!activeTicket?.id) return;
+        try {
+            await api.post(`/gate/tickets/${activeTicket.id}/inspection`, { status: UNLOAD_STATUS });
+            await refreshTickets();
+            setGateInfo(isOutboundFlow ? 'Vozilo je na utovaru — slijedi 2. mjerenje.' : 'Vozilo je na istovaru — slijedi 2. mjerenje.');
+            setGateError('');
+        } catch (error) {
+            setGateError(error?.response?.data?.error || 'Promjena statusa nije uspjela.');
+        }
+    };
 
     const handleFirstWeigh = async () => {
         if (!activeTicket?.id) return;
@@ -1292,55 +1342,86 @@ export default function GatePage() {
     const currentMaterial = isNewMode ? selectedMaterial : materials.find((m) => m.id === ticketDraft.materialId);
     const currentMaterialType = currentMaterial ? (currentMaterial.categoryName || materialType(currentMaterial)) : '';
 
+    const flowLabels = ['Na kapiji', '1. mjerenje', 'Istovar / utovar', 'Čeka zatvaranje', 'Zatvoreno danas'];
+    const activeStage = !isNewMode && activeTicket && !isTerminalTicketStatus(activeTicket.status) ? yardStage(activeTicket) : -1;
+    const yardList = yardTickets.filter((t) => {
+        const q = yardQuery.trim().toLowerCase();
+        return !q || [t.plate, t.code, t.supplier?.name, t.driver].join(' ').toLowerCase().includes(q);
+    });
+    // glavna akcija u panelu vage = sljedeći korak vaganja
+    const nextWeigh = isNewMode || !activeTicket || isTicketClosed || isTicketVoidOrCancelled ? null
+        : !firstStepDone ? { label: 'Očitaj 1. mjerenje', run: handleFirstWeigh }
+            : !secondStepDone ? { label: 'Očitaj 2. mjerenje', run: handleSecondWeigh } : null;
+    const canMarkUnload = !isNewMode && activeTicket && firstStepDone && !secondStepDone && !isTicketClosed && !isTicketVoidOrCancelled && yardStage(activeTicket) === 1;
+    const [weightNumber, ...weightUnit] = String(weightText || '').split(' ');
+    const netEstimate = secondStepDone
+        ? Number(activeTicket?.net || 0)
+        : firstStepDone ? Math.max(0, Math.abs(Number(stepOneKg || 0) - Number(liveWeight || 0)) - Number(totalPackagingKg || 0)) : 0;
+    const netPrice = Number(activeTicket?.pricePerKg || ticketDraft.pricePerKg || 0);
+
     return (
         <div className="ui-page gate-page">
-            <PageHeader
-                title={isNewMode ? 'Novo vaganje' : (
-                    <span className="gate-title">
-                        Vaganje <span className="font-code">{activeTicket?.code || ''}</span>
-                        {activeTicket?.status && <StatusBadge status={activeTicket.status} />}
+            <div className="ui-page-header">
+                <div style={{ minWidth: 0 }}>
+                    <h1 className="ui-page-title">Vaganje</h1>
+                    <div className="ui-page-subtitle">{clockLabel || '\u00a0'}{clockLabel ? ` · ${fmtNum(stageCounts[4])} zatvorenih danas` : ''}</div>
+                </div>
+                <div className="ui-page-actions no-print">
+                    <span className="gate-nav">
+                        <button type="button" onClick={goPrevTicket} disabled={isNewMode ? !tickets.length : activeTicketIndex <= 0} aria-label="Prethodno vaganje" title="Prethodno"><ChevronLeft size={16} /></button>
+                        <button type="button" onClick={goNextTicket} disabled={isNewMode || activeTicketIndex >= tickets.length - 1} aria-label="Sljedeće vaganje" title="Sljedeće"><ChevronRight size={16} /></button>
                     </span>
-                )}
-                subtitle={clockLabel || '\u00a0'}
-                actions={(
-                    <>
-                        <Button variant="secondary" icon={ListChecks} onClick={() => setListModalOpen(true)}>Lista vaganja</Button>
-                        <div className="row" style={{ gap: 4 }}>
-                            <Button
-                                variant="secondary"
-                                icon={ChevronLeft}
-                                onClick={goPrevTicket}
-                                disabled={isNewMode ? !tickets.length : activeTicketIndex <= 0}
-                                aria-label="Prethodno vaganje"
-                                title="Prethodno"
-                            />
-                            <Button
-                                variant="secondary"
-                                icon={ChevronRight}
-                                onClick={goNextTicket}
-                                disabled={isNewMode || activeTicketIndex >= tickets.length - 1}
-                                aria-label="Sljedeće vaganje"
-                                title="Sljedeće"
-                            />
-                        </div>
-                        <Button variant="success" icon={Plus} onClick={startNewTicket}>Novo vaganje</Button>
-                    </>
-                )}
-            />
+                    <Button variant="secondary" icon={ListChecks} onClick={() => setListModalOpen(true)}>Istorija</Button>
+                    <Button variant="primary" icon={Plus} onClick={startNewTicket}>Novo vaganje</Button>
+                </div>
+            </div>
 
             <Alert tone="success" onClose={() => setGateInfo('')}>{gateInfo}</Alert>
             <Alert tone="danger" onClose={() => setGateError('')}>{gateError}</Alert>
 
+            <ol className="gate-flow" aria-label="Tok vozila danas">
+                {flowLabels.map((label, i) => (
+                    <li key={label} data-active={activeStage === i} aria-current={activeStage === i ? 'step' : undefined}>
+                        <span>{label}</span><b>{stageCounts[i]}</b>
+                    </li>
+                ))}
+            </ol>
+
             <div className="gate-grid">
+                <aside className="ui-card gate-yard" aria-label="Vozila u krugu">
+                    <div className="gate-yard-search">
+                        <input className="ui-input" value={yardQuery} onChange={(e) => setYardQuery(e.target.value)} placeholder="Tablice, komitent, W-broj" aria-label="Traži vozilo u krugu" />
+                    </div>
+                    {yardList.length === 0 ? (
+                        <div className="gate-yard-empty">{yardTickets.length ? 'Nema vozila za pretragu.' : 'Nema vozila u krugu.'}</div>
+                    ) : yardList.map((t) => {
+                        const dir = t.type === 'OUT' ? ['Izlaz', 'out'] : t.type === 'AUTO' ? ['Auto', 'auto'] : ['Ulaz', 'in'];
+                        const selected = !isNewMode && activeTicket?.id === t.id;
+                        return (
+                            <button key={t.id} type="button" className="gate-yard-item" aria-current={selected ? 'true' : undefined} onClick={() => goToTicket(t.id)}>
+                                <span className="gate-yard-row"><b>{t.plate || t.code}</b><span className="gate-yard-dir" data-dir={dir[1]}>{dir[0]}</span></span>
+                                <span className="gate-yard-who">{t.supplier?.name || t.driver || 'Bez komitenta'}</span>
+                                <span className="gate-yard-row gate-yard-meta"><span>{flowLabels[yardStage(t)]}</span><span>{fmtTime(t.date)}</span></span>
+                            </button>
+                        );
+                    })}
+                </aside>
+
                 <div className="gate-main">
-                    {/* ---------- Vaga ---------- */}
-                    <section className="gate-scale" aria-label="Vaga">
-                        <div className="gate-scale-top">
-                            <div className="gate-scale-status">
-                                <span className="gate-scale-label">Vaga</span>
-                                <span className="gate-signal" data-tone={signalTone}><span aria-hidden="true" />{SIGNAL_TEXT[scaleSignal.message] || scaleSignal.message}</span>
+                    <section className="ui-card gate-ticket" aria-label="Vaganje">
+                        <div className="gate-ticket-head">
+                            <div className="gate-ticket-title">
+                                {isNewMode ? (
+                                    <span className="gate-code">Novo vaganje</span>
+                                ) : (
+                                    <>
+                                        <span className="gate-code">{activeTicket?.code || ''}</span>
+                                        {activeTicket?.status && <StatusBadge status={activeTicket.status} />}
+                                        <span className="gate-ticket-meta">{[activeTicket?.plate, activeTicket?.date ? `ušao ${fmtTime(activeTicket.date)}` : ''].filter(Boolean).join(' · ')}</span>
+                                    </>
+                                )}
                             </div>
-                            {isNewMode || canChangeDirection ? (
+{isNewMode || canChangeDirection ? (
                                 <div className="gate-type-toggle" role="radiogroup" aria-label="Vrsta vaganja">
                                     {DIRECTION_OPTIONS.map((opt) => {
                                         const Icon = opt.icon;
@@ -1372,84 +1453,83 @@ export default function GatePage() {
                                     {displayType === 'OUT' ? 'IZLAZ · prodaja' : 'ULAZ · otkup'}
                                 </span>
                             )}
-                        </div>
-                        <div className="gate-scale-readout" aria-live="polite">{weightText}</div>
-                        <div className="gate-scale-manual">
-                            <label className="gate-manual-field">
-                                <span>Ručno</span>
-                                <input
-                                    type="number"
-                                    value={liveWeight}
-                                    aria-label="Težina (ručni unos)"
-                                    onChange={(event) => {
-                                        setManualWeightOverride(true);
-                                        setLiveWeight(Number(event.target.value || 0));
-                                    }}
-                                />
-                            </label>
-                            <button
-                                type="button"
-                                className="gate-manual-btn"
-                                data-active={manualWeightOverride}
-                                onClick={() => setManualWeightOverride((prev) => !prev)}
-                            >
-                                {manualWeightOverride ? <Pencil size={16} /> : <Wifi size={16} />}
-                                {manualWeightOverride ? 'Ručni unos' : 'Signal vage'}
-                            </button>
-                            <span className="gate-scale-hint">
-                                {manualWeightOverride ? 'Ručna korekcija je uključena. Klikni „Ručni unos” za povratak na vagu.' : 'Ručni unos samo za korekciju, inače se čita vaga.'}
-                            </span>
-                        </div>
-                    </section>
 
-                    {/* ---------- Koraci vaganja ---------- */}
-                    {!isNewMode && activeTicket && (
-                        <section className="ui-card">
-                            <div className="ui-card-header">
-                                <div className="ui-card-title gate-h2">Mjerenje</div>
-                                <div className="ui-card-subtitle">
-                                    {isAutoTicket ? 'Auto: izvagaj kad dođe i kad odlazi — ako je došlo teže to je ULAZ, ako je otišlo teže to je IZLAZ. Možeš i ručno izabrati Ulaz ili Izlaz.'
-                                        : isOutboundFlow ? 'Izlaz: prvo prazno vozilo, zatim puno' : 'Ulaz: prvo puno vozilo, zatim prazno'}
+                        </div>
+
+                        <div className="gate-scale">
+                            <div className="gate-scale-left">
+                                <div className="gate-scale-status"><span className="gate-dot" data-tone={signalTone} aria-hidden="true" />Vaga · {SIGNAL_TEXT[scaleSignal.message] || scaleSignal.message}</div>
+                                <div className="gate-scale-readout" aria-live="polite">{weightNumber}<small>{weightUnit.join(' ').toLowerCase()}</small></div>
+                                <div className="gate-scale-manual">
+                                    <label className="gate-manual-field">
+                                        <span>Ručno</span>
+                                        <input
+                                            type="number"
+                                            value={liveWeight}
+                                            aria-label="Težina (ručni unos)"
+                                            onChange={(event) => {
+                                                setManualWeightOverride(true);
+                                                setLiveWeight(Number(event.target.value || 0));
+                                            }}
+                                        />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        className="gate-manual-btn"
+                                        data-active={manualWeightOverride}
+                                        onClick={() => setManualWeightOverride((prev) => !prev)}
+                                    >
+                                        {manualWeightOverride ? <Pencil size={16} /> : <Wifi size={16} />}
+                                        {manualWeightOverride ? 'Ručni unos' : 'Signal vage'}
+                                    </button>
+                                    <span className="gate-scale-hint">
+                                        {manualWeightOverride ? 'Ručna korekcija je uključena. Klikni „Ručni unos” za povratak na vagu.' : 'Ručni unos samo za korekciju, inače se čita vaga.'}
+                                    </span>
                                 </div>
                             </div>
-                            <div className="ui-card-body">
-                                <div className="gate-steps">
-                                            <WeighStep
-                                                index={1}
-                                                title={stepOneTitle}
-                                                valueKg={stepOneKg}
-                                                liveKg={liveWeight}
-                                                done={firstStepDone}
-                                                disabled={isTicketClosed || isTicketVoidOrCancelled}
-                                                onClick={() => handleFirstWeigh()}
-                                            />
-                                            <WeighStep
-                                                index={2}
-                                                title={stepTwoTitle}
-                                                valueKg={stepTwoKg}
-                                                liveKg={isOutboundFlow ? liveWeight : tareWeight}
-                                                done={secondStepDone}
-                                                disabled={!firstStepDone || isTicketClosed || isTicketVoidOrCancelled}
-                                                onClick={handleSecondWeigh}
-                                            />
-                                    <div className="gate-net" data-ready={secondStepDone}>
-                                        <span className="gate-net-label">Neto</span>
-                                        <span className="gate-net-value">{secondStepDone ? fmtNum(activeTicket?.net) : '—'} <small>kg</small></span>
-                                        <span className="gate-net-hint">
-                                            {!secondStepDone ? 'poslije 2. mjerenja'
-                                                : Number(totalPackagingKg || 0) > 0 ? `odbitak ambalaže ${fmtKg(totalPackagingKg)}`
-                                                    : isTicketClosed ? 'knjiženo na stanje' : 'spremno za zatvaranje'}
-                                        </span>
-                                    </div>
+                            {nextWeigh && (
+                                <button type="button" className="gate-read-btn no-print" onClick={nextWeigh.run}>{nextWeigh.label}</button>
+                            )}
+                        </div>
+
+                        {!isNewMode && activeTicket && (
+                            <div className="gate-steps">
+                                <WeighStep
+                                    index={1}
+                                    title={stepOneTitle}
+                                    valueKg={stepOneKg}
+                                    liveKg={liveWeight}
+                                    done={firstStepDone}
+                                    disabled={isTicketClosed || isTicketVoidOrCancelled}
+                                    onClick={() => handleFirstWeigh()}
+                                />
+                                <WeighStep
+                                    index={2}
+                                    title={stepTwoTitle}
+                                    valueKg={stepTwoKg}
+                                    liveKg={isOutboundFlow ? liveWeight : tareWeight}
+                                    done={secondStepDone}
+                                    disabled={!firstStepDone || isTicketClosed || isTicketVoidOrCancelled}
+                                    onClick={handleSecondWeigh}
+                                />
+                                <div className="gate-net" data-ready={secondStepDone}>
+                                    <span className="gate-net-label">{secondStepDone ? 'Neto' : 'Neto · procjena'}</span>
+                                    <span className="gate-net-value">{firstStepDone ? fmtNum(netEstimate) : '—'} <small>kg</small></span>
+                                    <span className="gate-net-hint">
+                                        {!firstStepDone ? 'poslije 1. mjerenja'
+                                            : netPrice > 0 ? `≈ ${fmtNum(netEstimate * netPrice, 2)} KM`
+                                                : Number(totalPackagingKg || 0) > 0 ? `odbitak ${fmtKg(totalPackagingKg)}` : (isTicketClosed ? 'knjiženo na stanje' : '')}
+                                    </span>
                                 </div>
-                                {isTareFallback && (
-                                    <Alert tone="warning" style={{ marginTop: 14 }}>
-                                        Live signal nije dostupan — korišten je zadnji poznati tara podatak sa vaganja.
-                                    </Alert>
-                                )}
                             </div>
-                        </section>
-                    )}
+                        )}
+                        {isAutoTicket && !secondStepDone && (
+                            <p className="gate-ticket-hint">Auto: smjer se određuje po težini — ako je vozilo došlo teže, to je ulaz; ako je otišlo teže, izlaz.</p>
+                        )}
+                        {isTareFallback && (
+                            <Alert tone="warning">Live signal nije dostupan — korišten je zadnji poznati tara podatak sa vaganja.</Alert>
+                        )}
+                    </section>
 
                     {/* ---------- Podaci o vaganju ---------- */}
                     <section className="ui-card">
@@ -1663,7 +1743,6 @@ export default function GatePage() {
                     )}
                 </div>
 
-                {/* ---------- Desno: akcije + narudžba ---------- */}
                 <aside className="gate-side">
                     <section className="ui-card gate-actions">
                         {isNewMode ? (
@@ -1696,6 +1775,9 @@ export default function GatePage() {
                                 >
                                     Sačuvaj izmjene
                                 </Button>
+                                {canMarkUnload && (
+                                    <Button variant="secondary" size="lg" block icon={Truck} onClick={handleMarkUnload}>{isOutboundFlow ? 'Vozilo na utovaru' : 'Vozilo na istovaru'}</Button>
+                                )}
                                 {canGateCancel && (
                                     <Button variant="ghost" size="lg" block icon={Ban} className="gate-danger-text" onClick={handleGateCancelTicket}>Otkaži vaganje</Button>
                                 )}
@@ -1719,6 +1801,18 @@ export default function GatePage() {
                                 <b>Bez narudžbe</b>
                                 <span>Odaberi narudžbu ({isOutboundFlow ? 'prodaja' : 'nabavka'}) da vidiš koliko je ostalo {isOutboundFlow ? 'za isporuku' : 'za prijem'}.</span>
                             </div>
+                        </section>
+                    )}
+
+                    {isAdminUser && !isNewMode && ticketLog.length > 0 && (
+                        <section className="ui-card gate-log">
+                            <div className="gate-log-title">Zapisnik</div>
+                            {ticketLog.map((row) => (
+                                <div key={row.id} className="gate-log-row">
+                                    <span>{fmtTime(row.createdAt)}</span>
+                                    <span>{row.action} · <b>{row.userName || 'nepoznat'}</b>{row.status >= 400 ? ' · nije uspjelo' : ''}</span>
+                                </div>
+                            ))}
                         </section>
                     )}
                 </aside>
@@ -1953,102 +2047,141 @@ export default function GatePage() {
             </Modal>
 
             <style>{`
-                .gate-title { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-                .gate-title .font-code { font-size: .82em; }
-                .gate-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 20px; align-items: start; }
-                .gate-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-                .gate-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 20px; }
-                .gate-main > .ui-card, .gate-side > .ui-card { border-radius: 18px; }
-                .gate-h2 { font-size: 17px; }
+                /* raspored kao u dizajnu: u krugu | vaganje | akcije */
+                .gate-grid { display: grid; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+                .gate-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+                .gate-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+                .gate-h2 { font-size: 15px; }
                 .gate-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-                .gate-scale { background: #0f1e3d; color: #fff; border-radius: 20px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; }
-                .gate-scale-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-                .gate-scale-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-                .gate-scale-label { font-size: 14px; color: #c7d2e5; }
-                .gate-signal { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: rgba(34, 197, 94, .16); color: #86efac; }
-                .gate-signal > span { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
-                .gate-signal[data-tone='warning'] { background: rgba(245, 185, 66, .16); color: #fcd34d; }
-                .gate-signal[data-tone='warning'] > span { background: #f5b942; }
+                .gate-flow { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+                .gate-flow li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--text-2); min-width: 0; }
+                .gate-flow li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .gate-flow li b { font: 600 20px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+                .gate-flow li[data-active='true'] { background: var(--ink); color: #fff; }
+                .gate-flow li[data-active='true'] b { color: #fff; }
+
+                .gate-yard { position: sticky; top: 0; max-height: calc(100vh - 220px); overflow-y: auto; }
+                .gate-yard-search { padding: 14px 16px; border-bottom: 1px solid var(--border-soft); }
+                .gate-yard-search .ui-input { height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .gate-yard-empty { padding: 18px 16px; font-size: 13px; color: var(--text-3); }
+                .gate-yard-item { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; background: transparent; text-align: left; color: var(--text); }
+                .gate-yard-item:hover:not(:disabled) { background: #fafaf8; }
+                .gate-yard-item[aria-current='true'] { background: #f7f7f5; box-shadow: inset 3px 0 0 var(--ink); }
+                .gate-yard-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+                .gate-yard-row b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+                .gate-yard-who { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .gate-yard-meta { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .gate-yard-dir { height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 500; display: inline-flex; align-items: center; background: var(--surface-3); color: var(--neutral-ink); }
+                .gate-yard-dir[data-dir='in'] { background: var(--primary-50); color: var(--primary-ink); }
+                .gate-yard-dir[data-dir='out'] { background: #fdf0e6; color: #a4500f; }
+
+                .gate-ticket { padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; overflow: visible; }
+                .gate-ticket-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+                .gate-ticket-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; flex: 1 1 260px; }
+                .gate-code { font: 600 22px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .gate-ticket-meta { font-size: 13px; color: var(--text-3); }
+                .gate-nav { display: inline-flex; gap: 4px; }
+                .gate-nav button { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); }
+                .gate-ticket-hint { font-size: 13px; color: var(--text-3); }
+
+                .gate-type-toggle { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-3); }
+                .gate-type-toggle button {
+                    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: none; border-radius: 8px;
+                    background: transparent; font-weight: 500; font-size: 13px; color: #5b6068; cursor: pointer;
+                }
+                .gate-type-toggle button svg { width: 15px; height: 15px; }
+                .gate-type-toggle button[aria-checked='true'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 18, 24, .12); }
+                .gate-type-toggle button[aria-checked='true'][data-type='IN'] svg { color: var(--in); }
+                .gate-type-toggle button[aria-checked='true'][data-type='OUT'] svg { color: var(--out); }
+                .gate-type-toggle button[aria-checked='false']:hover:not(:disabled) { background: rgba(255, 255, 255, .6); color: var(--text); }
+                .gate-type-toggle button:disabled { opacity: .4; cursor: not-allowed; }
+                .gate-type-toggle button[aria-checked='true']:disabled { opacity: 1; }
+                .gate-type-toggle button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+                .gate-dir { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--primary-50); color: var(--primary-ink); font-size: 13px; font-weight: 600; }
+                .gate-dir[data-type='OUT'] { background: #fdf0e6; color: #a4500f; }
+
+                .gate-scale { background: var(--ink); color: #fff; border-radius: 14px; padding: 22px 24px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 20px; }
+                .gate-scale-left { display: contents; }
+                .gate-scale-status { grid-column: 1; }
+                .gate-scale-readout { grid-column: 1; }
+                .gate-read-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+                .gate-scale-manual { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
+                .gate-scale-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #b4b9c0; margin-bottom: -6px; }
+                .gate-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, .18); }
+                .gate-dot[data-tone='warning'] { background: #e2832f; box-shadow: 0 0 0 4px rgba(226, 131, 47, .2); }
                 .gate-scale-readout {
-                    font-family: var(--font-code); font-size: clamp(48px, 7vw, 92px); font-weight: 700; line-height: 1.05;
-                    letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                    font-family: var(--font-display); font-size: clamp(44px, 6vw, 72px); font-weight: 600; line-height: 1;
+                    letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap;
                 }
-                .gate-scale-manual { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+                .gate-scale-readout small { font-size: 24px; color: #8a9099; margin-left: 10px; letter-spacing: 0; font-weight: 500; }
+                .gate-read-btn { height: 56px; padding: 0 26px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font: 600 16px var(--font-family); cursor: pointer; }
+                .gate-read-btn:hover:not(:disabled) { background: #ececea; }
+                .gate-read-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+                .gate-scale-manual { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
                 .gate-manual-field {
-                    display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border-radius: 12px;
-                    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); flex: 0 1 240px;
+                    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 10px;
+                    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14); flex: 0 1 180px;
                 }
-                .gate-manual-field:focus-within { border-color: #93c5fd; }
-                .gate-manual-field span { font-size: 13px; color: #c7d2e5; }
+                .gate-manual-field:focus-within { border-color: #fff; }
+                .gate-manual-field span { font-size: 12.5px; color: #8a9099; }
                 .gate-manual-field input {
-                    flex: 1; min-width: 0; height: 44px; padding: 0 !important; border: 0 !important; box-shadow: none !important;
-                    background: transparent !important; color: #fff !important; font: 600 16px var(--font-code);
+                    flex: 1; min-width: 0; height: 34px; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+                    background: transparent !important; color: #fff !important; font: 600 14px var(--font-family); font-variant-numeric: tabular-nums;
                 }
                 .gate-manual-btn {
-                    display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 12px;
-                    border: 1px solid rgba(255, 255, 255, .22); background: transparent; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer;
-                    transition: background .2s;
+                    display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 10px;
+                    border: 1px solid rgba(255, 255, 255, .16); background: transparent; color: #d7dade; font-weight: 500; font-size: 12.5px; cursor: pointer;
                 }
-                .gate-manual-btn:hover { background: rgba(255, 255, 255, .08); }
-                .gate-manual-btn[data-active='true'] { background: #f5b942; border-color: #f5b942; color: #3b2a00; }
-                .gate-manual-btn:focus-visible, .gate-type-toggle button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-                .gate-scale-hint { font-size: 13px; color: #c7d2e5; }
-                .gate-type-toggle { display: inline-flex; padding: 4px; gap: 4px; border-radius: 14px; background: rgba(255, 255, 255, .08); }
-                .gate-type-toggle button {
-                    display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: none; border-radius: 10px;
-                    background: transparent; font-weight: 700; font-size: 15px; color: #c7d2e5; cursor: pointer; transition: background .2s, color .2s;
-                }
-                .gate-type-toggle button[aria-checked='true'][data-type='IN'] { background: var(--primary); color: #fff; }
-                .gate-type-toggle button[aria-checked='true'][data-type='OUT'] { background: #c2410c; color: #fff; }
-                .gate-type-toggle button[aria-checked='true'][data-type='AUTO'] { background: #0f766e; color: #fff; }
-                .gate-type-toggle button[aria-checked='false']:hover:not(:disabled) { background: rgba(255, 255, 255, .1); color: #fff; }
-                .gate-type-toggle button:disabled { opacity: .4; cursor: not-allowed; }
-                .gate-dir { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .04em; }
-                .gate-dir[data-type='OUT'] { background: #c2410c; }
+                .gate-manual-btn svg { width: 14px; height: 14px; }
+                .gate-manual-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .08); }
+                .gate-manual-btn[data-active='true'] { background: #e2832f; border-color: #e2832f; color: #fff; }
+                .gate-manual-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+                .gate-scale-hint { font-size: 12.5px; color: #8a9099; }
 
                 .gate-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
                 .gate-step {
-                    display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px; min-height: 120px;
-                    border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer;
-                    font-family: inherit; transition: background .2s, box-shadow .2s, transform .1s;
+                    display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px 16px; min-height: 96px;
+                    border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left; cursor: pointer;
                 }
                 .gate-step:disabled { cursor: default; opacity: 1; }
                 .gate-step:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-                .gate-step-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
-                .gate-step-value { font-family: var(--font-code); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
-                .gate-step-value small, .gate-net-value small { font-family: var(--font-family); font-size: 14px; font-weight: 500; color: var(--text-3); }
-                .gate-step-cta { font-size: 22px; font-weight: 700; }
-                .gate-step-hint { font-size: 13px; color: var(--text-3); }
-                .gate-step[data-state='done'] { background: #ecfdf3; border-color: #bbf7d0; }
-                .gate-step[data-state='done'] .gate-step-title, .gate-step[data-state='done'] .gate-step-hint { color: #166534; }
-                .gate-step[data-state='done']:hover:not(:disabled) { background: #dcfce7; }
-                .gate-step[data-state='ready'] { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(29, 78, 216, .25); }
-                .gate-step[data-state='ready'] .gate-step-title, .gate-step[data-state='ready'] .gate-step-hint { color: #dbe6fe; }
-                .gate-step[data-state='ready']:hover { background: var(--primary-hover); }
-                .gate-step[data-state='ready']:active { transform: scale(.98); }
-                .gate-step[data-state='locked'] { border-style: dashed; color: var(--text-3); }
-                .gate-net { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 14px; background: var(--surface-2); border: 1px dashed var(--border-strong); }
-                .gate-net[data-ready='true'] { background: var(--surface); border: 2px solid var(--success); }
-                .gate-net-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
-                .gate-net[data-ready='true'] .gate-net-label { color: var(--success-ink); }
-                .gate-net-value { font-family: var(--font-code); font-size: 30px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-                .gate-net[data-ready='false'] .gate-net-value { color: var(--text-3); }
-                .gate-net-hint { font-size: 13px; color: var(--text-3); }
+                .gate-step-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+                .gate-step-value { font-family: var(--font-display); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .gate-step-value small, .gate-net-value small { font-family: var(--font-family); font-size: 14px; font-weight: 500; color: var(--text-3); letter-spacing: 0; }
+                .gate-step-cta { font: 600 18px var(--font-display); }
+                .gate-step-hint { font-size: 12.5px; color: var(--text-3); }
+                .gate-step[data-state='done'] .gate-step-title svg { color: var(--success-ink); }
+                .gate-step[data-state='done']:hover:not(:disabled) { border-color: #d3d3ce; }
+                .gate-step[data-state='ready'] { border: 1.5px dashed #b9bdc3; }
+                .gate-step[data-state='ready']:hover { border-color: var(--ink); }
+                .gate-step[data-state='locked'] { border: 1.5px dashed #d3d3ce; }
+                .gate-step[data-state='locked'] .gate-step-value { color: #b9bdc3; }
+                .gate-net { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 12px; background: #f7f7f5; }
+                .gate-net-label { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+                .gate-net-value { font-family: var(--font-display); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+                .gate-net-hint { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .gate-net[data-ready='true'] { background: var(--success-50); }
+
+                .gate-log { padding: 16px; }
+                .gate-log-title { font-size: 12.5px; font-weight: 500; color: var(--text-3); margin-bottom: 10px; }
+                .gate-log-row { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; color: var(--text-2); }
+                .gate-log-row > span:first-child { width: 40px; flex-shrink: 0; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .gate-log-row b { font-weight: 600; color: var(--text); }
 
                 .gate-material-btn {
                     width: 100%; display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 8px 16px 8px 8px; border-radius: 14px;
                     border: 1px solid var(--border-strong); background: var(--surface); text-align: left; cursor: pointer; font-family: inherit;
                     transition: border-color .2s, box-shadow .2s;
                 }
-                .gate-material-btn:hover:not(:disabled) { border-color: var(--primary); box-shadow: var(--ring); }
+                .gate-material-btn:hover:not(:disabled) { border-color: var(--ink); }
                 .gate-material-btn:disabled { cursor: default; background: var(--surface-2); }
                 .gate-material-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
                 .gate-material-art { width: 50px; height: 50px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
                 .gate-material-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
                 .gate-material-text b { font-size: 17px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .gate-material-text span { font-size: 13px; color: var(--text-3); }
-                .gate-material-change { font-size: 14px; font-weight: 600; color: var(--primary); flex-shrink: 0; }
+                .gate-material-change { font-size: 13.5px; font-weight: 600; color: var(--text); flex-shrink: 0; }
 
                 .gate-collapse {
                     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -2057,8 +2190,9 @@ export default function GatePage() {
                 .gate-collapse:hover:not(:disabled) { background: var(--surface-2); }
                 .gate-pkg-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 8px; }
 
-                .gate-actions { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-                .gate-actions .ui-btn.xl { height: 60px; font-size: 17px; }
+                .gate-actions { padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+                .gate-actions .ui-btn.xl { height: 52px; font-size: 15px; }
+                .gate-actions .ui-btn.lg { height: 40px; font-size: 14px; font-weight: 500; }
                 .gate-actions-hint { margin: -2px 0 2px; text-align: center; font-size: 13px; color: var(--text-3); }
                 .gate-actions .gate-danger-text { color: var(--danger-ink); }
                 .gate-no-order { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; color: var(--text-3); }
@@ -2066,7 +2200,7 @@ export default function GatePage() {
                 .gate-no-order b { font-size: 14px; color: var(--text); }
 
                 .gate-order-line { padding: 10px 12px; border-radius: var(--radius); margin: 0 -12px; }
-                .gate-order-line.is-active { background: var(--primary-50); }
+                .gate-order-line.is-active { background: var(--surface-hover); }
 
                 .gate-list { max-height: 58vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); }
                 .gate-list-row {
@@ -2075,7 +2209,7 @@ export default function GatePage() {
                 }
                 .gate-list-row:last-child { border-bottom: none; }
                 .gate-list-row:hover:not(:disabled) { background: var(--surface-hover); }
-                .gate-list-row[data-selected='true'] { background: var(--primary-50); box-shadow: inset 3px 0 0 var(--primary); }
+                .gate-list-row[data-selected='true'] { background: #f7f7f5; box-shadow: inset 3px 0 0 var(--ink); }
                 .gate-list-main { display: grid; gap: 4px; min-width: 0; }
                 .gate-list-meta { font-size: 12px; color: var(--text-3); }
                 .gate-list-weights { display: grid; gap: 2px; text-align: right; font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -2090,15 +2224,36 @@ export default function GatePage() {
                 .gate-close-summary b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
                 .gate-close-net { font-size: 18px !important; }
 
-                @media (max-width: 1200px) {
+                @media (max-width: 1360px) {
+                    .gate-grid { grid-template-columns: minmax(0, 1fr) 300px; }
+                    .gate-yard { grid-column: 1 / -1; position: static; max-height: none; display: flex; overflow-x: auto; }
+                    .gate-yard-search { flex: 0 0 220px; border-bottom: 0; border-right: 1px solid var(--border-soft); display: flex; align-items: center; }
+                    .gate-yard-item { flex: 0 0 220px; border-bottom: 0; border-right: 1px solid var(--border-soft); }
+                    .gate-yard-empty { display: flex; align-items: center; }
+                }
+                @media (max-width: 1100px) {
                     .gate-grid { grid-template-columns: minmax(0, 1fr); }
                     .gate-side { position: static; }
+                    .gate-flow { grid-template-columns: repeat(5, minmax(150px, 1fr)); overflow-x: auto; }
                 }
                 @media (max-width: 720px) {
+                    .gate-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+                    .gate-flow li:last-child { grid-column: 1 / -1; }
+                    .gate-flow li { padding: 10px 12px; }
+                    .gate-yard { display: block; max-height: 300px; overflow-y: auto; }
+                    .gate-yard-search { border-right: 0; border-bottom: 1px solid var(--border-soft); }
+                    .gate-yard-item { border-right: 0; border-bottom: 1px solid var(--border-soft); }
                     .gate-form { grid-template-columns: minmax(0, 1fr); }
                     .gate-steps { grid-template-columns: minmax(0, 1fr); }
+                    .gate-step { min-height: 0; }
+                    .gate-ticket { padding: 16px; }
                     .gate-scale { padding: 18px; }
+                    .gate-scale { grid-template-columns: minmax(0, 1fr); }
+                    .gate-read-btn { width: 100%; grid-column: 1; grid-row: auto; }
+                    .gate-type-toggle { width: 100%; }
+                    .gate-type-toggle button { flex: 1; justify-content: center; }
                     .gate-close-summary { grid-template-columns: minmax(0, 1fr); }
+                    .gate-pkg-row { grid-template-columns: minmax(0, 1fr) 100px auto; }
                 }
             `}</style>
         </div>

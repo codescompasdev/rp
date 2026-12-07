@@ -1,14 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AtSign, Inbox, Mail, MailOpen, Phone, Search } from 'lucide-react';
-import Modal from '@/components/UI/Modal';
+import { AtSign, Inbox, Phone } from 'lucide-react';
 import PageHeader from '@/components/UI/PageHeader';
-import Card from '@/components/UI/Card';
-import StatCard from '@/components/UI/StatCard';
 import Button from '@/components/UI/Button';
 import Alert from '@/components/UI/Alert';
-import Segmented from '@/components/UI/Segmented';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge } from '@/components/UI/Badge';
 import api from '@/lib/api';
@@ -91,100 +87,111 @@ export default function SystemMessagesPage() {
         );
     }
 
+    const current = rows.find((r) => r.id === openRow?.id) || rows[0] || null;
+    const folderCount = (value) => (value === 'all' ? rows.length : counts[value] || 0);
+
     return (
         <div className="ui-page">
-            <PageHeader title="Kontakt poruke" subtitle="Upiti klijenata sa kontakt forme" />
-
-            <div className="ui-kpi-grid">
-                <StatCard label="Prikazano poruka" icon={Inbox} value={fmtNum(rows.length)} loading={loading && !rows.length} />
-                <StatCard label="Nove" icon={Mail} value={fmtNum(counts.new || 0)} loading={loading && !rows.length} />
-                <StatCard label="U obradi" icon={MailOpen} tone="warning" value={fmtNum(counts.in_progress || 0)} loading={loading && !rows.length} />
-                <StatCard label="Riješene" icon={MailOpen} tone="success" value={fmtNum(counts.resolved || 0)} loading={loading && !rows.length} />
-            </div>
+            <PageHeader title="Kontakt poruke" subtitle={`Upiti klijenata sa kontakt forme · ${fmtNum(counts.new || 0)} novih`} />
 
             {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
 
-            <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <Segmented options={STATUS_OPTIONS} value={status} onChange={changeFilter} ariaLabel="Status poruke" />
-                    <input
-                        className="ui-input grow"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') load(); }}
-                        placeholder="Pretraga: ime, email, telefon, poruka"
-                    />
-                    <Button icon={Search} onClick={() => load()} disabled={loading}>Primijeni</Button>
-                </div>
-                {loading && !rows.length ? (
-                    <div className="stack" style={{ padding: 18, gap: 10 }}>{[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 48 }} />)}</div>
-                ) : rows.length === 0 ? (
-                    <EmptyState icon={Inbox} title="Nema poruka za odabrane filtere" />
-                ) : (
-                    <div className="ui-table-wrap" style={{ opacity: loading ? 0.55 : 1 }}>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Datum</th>
-                                    <th>Pošiljalac</th>
-                                    <th>Poruka</th>
-                                    <th>Izvor</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row) => (
-                                    <tr key={row.id} onClick={() => setOpenRow(row)} style={{ cursor: 'pointer', background: row.status === 'new' ? 'var(--primary-50)' : undefined }}>
-                                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(row.createdAt)}</td>
-                                        <td>
-                                            <div style={{ fontWeight: row.status === 'new' ? 700 : 600 }}>{row.firstName} {row.lastName}</div>
-                                            <div className="muted" style={{ fontSize: 12 }}>{row.email}{row.phone ? ` · ${row.phone}` : ''}</div>
-                                        </td>
-                                        <td style={{ maxWidth: 420 }}>
-                                            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{row.message}</div>
-                                        </td>
-                                        <td className="muted">{row.source || '—'}</td>
-                                        <td onClick={(e) => e.stopPropagation()}>
-                                            <select className="ui-input" style={{ height: 32, width: 140 }} value={row.status} onChange={(e) => updateStatus(row.id, e.target.value)} aria-label="Status poruke">
-                                                {STATUS_OPTIONS.filter((item) => item.value !== 'all').map((option) => (
-                                                    <option key={option.value} value={option.value}>{option.label}</option>
-                                                ))}
-                                            </select>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </Card>
+            <div className="msg-inbox">
+                <nav className="msg-folders" aria-label="Status poruka">
+                    {STATUS_OPTIONS.map((o) => (
+                        <button key={o.value} type="button" className="msg-folder" aria-pressed={status === o.value} onClick={() => changeFilter(o.value)}>
+                            <span>{o.label}</span><small>{fmtNum(folderCount(o.value))}</small>
+                        </button>
+                    ))}
+                </nav>
 
-            <Modal open={Boolean(openRow)} onClose={() => setOpenRow(null)} title={openRow ? `${openRow.firstName} ${openRow.lastName}` : ''} subtitle={openRow ? fmtDateTime(openRow.createdAt) : ''} width={640}>
-                {openRow && (
-                    <div className="stack" style={{ gap: 16 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            <Badge tone={STATUS_TONE[openRow.status] || 'neutral'} dot>{statusLabel(openRow.status)}</Badge>
-                            {openRow.source && <Badge tone="outline">{openRow.source}</Badge>}
-                        </div>
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            <Button variant="secondary" size="sm" icon={AtSign} href={`mailto:${openRow.email}`}>{openRow.email}</Button>
-                            {openRow.phone && <Button variant="secondary" size="sm" icon={Phone} href={`tel:${openRow.phone}`}>{openRow.phone}</Button>}
-                        </div>
-                        <div style={{ padding: 16, borderRadius: 'var(--radius-lg)', background: 'var(--surface-2)', border: '1px solid var(--border)', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-                            {openRow.message}
-                        </div>
-                        <div>
-                            <div className="ui-section-title">Promijeni status</div>
-                            <Segmented
-                                options={STATUS_OPTIONS.filter((o) => o.value !== 'all')}
-                                value={openRow.status}
-                                onChange={(value) => updateStatus(openRow.id, value)}
-                                ariaLabel="Status poruke"
-                            />
-                        </div>
+                <section className="msg-list" aria-label="Lista poruka">
+                    <div className="msg-search">
+                        <input
+                            className="ui-input"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') load(); }}
+                            placeholder="Pošiljalac ili tekst — Enter za pretragu"
+                            aria-label="Pretraga poruka"
+                        />
                     </div>
-                )}
-            </Modal>
+                    {loading && !rows.length ? (
+                        <div className="stack" style={{ padding: 14, gap: 10 }}>{[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 60 }} />)}</div>
+                    ) : rows.length === 0 ? (
+                        <EmptyState icon={Inbox} title="Nema poruka" />
+                    ) : rows.map((row) => (
+                        <button key={row.id} type="button" className="msg-item" aria-current={current?.id === row.id ? 'true' : undefined} onClick={() => setOpenRow(row)}>
+                            <span className="msg-item-top">
+                                <span className="msg-from"><span className="msg-dot" data-new={row.status === 'new'} aria-hidden="true" />{row.firstName} {row.lastName}</span>
+                                <span className="msg-date">{fmtDateTime(row.createdAt)}</span>
+                            </span>
+                            <span className="msg-preview">{row.message}</span>
+                        </button>
+                    ))}
+                </section>
+
+                <article className="msg-read" aria-label="Poruka">
+                    {!current ? (
+                        <div className="muted" style={{ padding: 24 }}>Odaberi poruku.</div>
+                    ) : (
+                        <>
+                            <div className="msg-read-head">
+                                <div style={{ minWidth: 0 }}>
+                                    <h2>{current.firstName} {current.lastName}</h2>
+                                    <div className="muted">{[current.email, current.phone].filter(Boolean).join(' · ')}</div>
+                                </div>
+                                <select className="ui-input msg-status" value={current.status} onChange={(e) => updateStatus(current.id, e.target.value)} aria-label="Status poruke">
+                                    {STATUS_OPTIONS.filter((item) => item.value !== 'all').map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="msg-body">{current.message}</div>
+                            <div className="msg-meta">
+                                <Badge tone={STATUS_TONE[current.status] || 'neutral'} dot>{statusLabel(current.status)}</Badge>
+                                <Badge tone="neutral">{fmtDateTime(current.createdAt)}</Badge>
+                                {current.source && <Badge tone="neutral">{current.source}</Badge>}
+                            </div>
+                            <div className="msg-actions">
+                                <Button icon={AtSign} href={`mailto:${current.email}`}>Odgovori emailom</Button>
+                                {current.phone && <Button variant="secondary" icon={Phone} href={`tel:${current.phone}`}>Pozovi</Button>}
+                                {current.status !== 'resolved' && <Button variant="secondary" onClick={() => updateStatus(current.id, 'resolved')}>Označi kao riješeno</Button>}
+                            </div>
+                        </>
+                    )}
+                </article>
+            </div>
+
+            <style>{`
+                .msg-inbox { display: grid; grid-template-columns: 220px minmax(0, 380px) minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; min-height: 620px; box-shadow: var(--shadow-xs); }
+                .msg-folders { background: var(--surface-2); border-right: 1px solid var(--border-soft); padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+                .msg-folder { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; border: 0; border-radius: 8px; background: transparent; font-size: 14px; color: var(--text-2); text-align: left; }
+                .msg-folder small { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .msg-folder[aria-pressed='true'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(15,18,24,.08); }
+                .msg-list { border-right: 1px solid var(--border-soft); min-width: 0; overflow-y: auto; max-height: 760px; }
+                .msg-search { padding: 12px 14px; border-bottom: 1px solid var(--border-soft); }
+                .msg-search .ui-input { height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .msg-item { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 14px 18px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; background: transparent; text-align: left; color: var(--text); }
+                .msg-item:hover:not(:disabled) { background: #fafaf8; }
+                .msg-item[aria-current='true'] { background: #f7f7f5; box-shadow: inset 3px 0 0 var(--ink); }
+                .msg-item-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+                .msg-from { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .msg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+                .msg-dot[data-new='true'] { background: var(--primary); }
+                .msg-date { font-size: 12px; color: var(--text-3); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+                .msg-preview { font-size: 13px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .msg-read { display: flex; flex-direction: column; min-width: 0; }
+                .msg-read-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 20px 24px; border-bottom: 1px solid var(--border-soft); }
+                .msg-read-head h2 { font: 600 19px var(--font-display); letter-spacing: -0.02em; }
+                .msg-read-head .muted { font-size: 13px; margin-top: 4px; }
+                .msg-status { width: 160px; height: 36px; font-size: 13.5px; }
+                .msg-body { flex: 1; padding: 22px 24px; font-size: 14.5px; line-height: 1.65; white-space: pre-wrap; }
+                .msg-meta { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 24px 18px; }
+                .msg-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 16px 24px 22px; border-top: 1px solid var(--border-soft); }
+                @media (max-width: 1100px) { .msg-inbox { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); } .msg-folders { grid-column: 1 / -1; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border-soft); } .msg-folder { flex-shrink: 0; gap: 8px; } }
+                @media (max-width: 720px) { .msg-inbox { grid-template-columns: minmax(0, 1fr); } .msg-list { border-right: 0; max-height: 360px; } .msg-read { border-top: 1px solid var(--border-soft); } }
+            `}</style>
         </div>
     );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { MapPin, Pencil, Plus, ShieldCheck, Trash2, UserCog, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import PageHeader from '@/components/UI/PageHeader';
 import Card from '@/components/UI/Card';
@@ -16,6 +16,23 @@ import api from '@/lib/api';
 import { getAuthUser } from '@/lib/authStorage';
 import { fmtNum } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
+import { NAV_GROUPS } from '@/components/Layout/navConfig';
+
+// ekrani koje backend pušta samo adminu (ostalo prati uloge iz navigacije)
+const ADMIN_ONLY_PATHS = new Set(['/system/users', '/system/logs']);
+const APP_ROLE = { admin: 'owner', manager: 'owner', operator: 'worker' };
+
+/** Za svaku ulogu: koje kartice modula vidi (izvedeno iz stvarne navigacije, ne ručno). */
+function accessFor(group, role) {
+    const appRole = APP_ROLE[role];
+    const groupOk = !group.roles || group.roles.includes(appRole);
+    const items = group.items.filter((item) => groupOk
+        && (!item.roles || item.roles.includes(appRole))
+        && (role === 'admin' || !ADMIN_ONLY_PATHS.has(item.path)));
+    const level = items.length === 0 ? 'none' : items.length === group.items.length ? 'full' : 'part';
+    return { level, names: items.map((i) => i.name) };
+}
+const ACCESS_LABEL = { full: ['Sve', 'success'], part: ['Dio', 'warning'], none: ['Nema', 'neutral'] };
 
 const initialForm = {
     id: '',
@@ -179,20 +196,14 @@ export default function SystemUsersPage() {
         <div className="ui-page">
             <PageHeader
                 title="Korisnici"
-                subtitle="Pristup aplikaciji — uloge i lokacije"
+                subtitle={listLoading ? 'Učitavanje...' : `${fmtNum(users.length)} korisnika · ${fmtNum(countRole('admin'))} admin · ${fmtNum(countRole('manager'))} menadžera · ${fmtNum(countRole('operator'))} operatera`}
                 actions={<Button icon={Plus} onClick={openCreate}>Novi korisnik</Button>}
             />
 
             {info && <Alert tone="success" onClose={() => setInfo('')}>{info}</Alert>}
             {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
 
-            <div className="ui-kpi-grid">
-                <StatCard label="Ukupno korisnika" icon={Users} value={fmtNum(users.length)} loading={listLoading} />
-                <StatCard label="Administratori" icon={ShieldCheck} tone="success" value={fmtNum(countRole('admin'))} loading={listLoading} />
-                <StatCard label="Manageri" icon={UserCog} value={fmtNum(countRole('manager'))} loading={listLoading} />
-                <StatCard label="Operateri" icon={MapPin} tone="aqua" value={fmtNum(countRole('operator'))} loading={listLoading} />
-            </div>
-
+            <div className="usr-grid">
             <Card flush>
                 <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
                     <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži ime, email, ulogu, lokaciju..." />
@@ -247,6 +258,43 @@ export default function SystemUsersPage() {
                     </div>
                 )}
             </Card>
+
+            <Card title="Uloge i dozvole" subtitle="Šta koja uloga vidi — isto pravilo provjerava i server" flush>
+                <div className="ui-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Modul</th>
+                                {['admin', 'manager', 'operator'].map((role) => <th key={role}>{ROLE_META[role].label}</th>)}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {NAV_GROUPS.map((group) => (
+                                <tr key={group.id}>
+                                    <td style={{ fontWeight: 500 }}>{group.title}</td>
+                                    {['admin', 'manager', 'operator'].map((role) => {
+                                        const access = accessFor(group, role);
+                                        const [label, tone] = ACCESS_LABEL[access.level];
+                                        return (
+                                            <td key={role}>
+                                                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                                                    <Badge tone={tone}>{label}</Badge>
+                                                    {access.level === 'part' && <span className="muted" style={{ fontSize: 12.5 }}>{access.names.join(', ')}</span>}
+                                                </div>
+                                            </td>
+                                        );
+                                    })}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </Card>
+            </div>
+            <style>{`
+                .usr-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+                @media (max-width: 1100px) { .usr-grid { grid-template-columns: minmax(0, 1fr); } }
+            `}</style>
 
             <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? 'Uredi korisnika' : 'Novi korisnik'} subtitle={editing ? form.email : undefined} width={560}>
                 <form onSubmit={submit}>

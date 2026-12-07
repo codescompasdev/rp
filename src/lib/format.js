@@ -69,6 +69,16 @@ export function fmtDate(value) {
     return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}.`;
 }
 
+const DAYS = ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'];
+const MONTHS = ['januar', 'februar', 'mart', 'april', 'maj', 'juni', 'juli', 'august', 'septembar', 'oktobar', 'novembar', 'decembar'];
+
+/** "Ponedjeljak, 7. decembar 2026" — ručno, jer preglednici često nemaju bosanske nazive */
+export function fmtLongDate(value) {
+    const d = toDate(value);
+    if (!d) return '-';
+    return `${DAYS[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 export function fmtTime(value) {
     const d = toDate(value);
     if (!d) return '-';

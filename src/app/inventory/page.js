@@ -26,6 +26,8 @@ import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
 import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
+import StatCard from '@/components/UI/StatCard';
+import { Badge } from '@/components/UI/Badge';
 
 const fold = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'dj');
 const tons = (kg) => `${fmtNum(toNum(kg) / 1000, 2)} t`;
@@ -128,6 +130,12 @@ export default function MaterialsPage() {
     }, [loading, activeType]);
 
     const totalKg = rows.reduce((sum, row) => sum + toNum(row.stockKg), 0);
+    const typeKg = useMemo(() => {
+        const map = new Map();
+        rows.forEach((row) => map.set(row.category || 'Ostalo', (map.get(row.category || 'Ostalo') || 0) + toNum(row.stockKg)));
+        return map;
+    }, [rows]);
+    const activeColumn = columns.find((c) => c.name === activeType);
     const totalValue = rows.reduce((sum, row) => sum + Math.max(0, toNum(row.stockKg)) * toNum(row.avgBuyPrice), 0);
     const negative = rows.filter((row) => toNum(row.stockKg) < -0.009).length;
 
@@ -318,88 +326,100 @@ export default function MaterialsPage() {
                 )}
             />
 
-            <div className="mat-toolbar">
-                <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Traži materijal ili šifru…" />
-                <div className="mat-chips" role="group" aria-label="Tip materijala">
-                    <button type="button" className="mat-chip" aria-pressed={activeType === ALL} onClick={() => setActiveType(ALL)}>
-                        Sve <span>{rows.length}</span>
-                    </button>
-                    {typeChips.map(([name, count]) => (
-                        <button key={name} type="button" className="mat-chip" aria-pressed={activeType === name} onClick={() => setActiveType(activeType === name ? ALL : name)}>
-                            {name} <span>{count}</span>
-                        </button>
-                    ))}
-                </div>
-                <div className="mat-toolbar-end">
-                    <select className="ui-input" value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Redoslijed">
-                        <option value="name">Po nazivu</option>
-                        <option value="stock">Po stanju</option>
-                        <option value="code">Po šifri</option>
-                    </select>
-                    <label className="mat-check">
-                        <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
-                        Samo sa stanjem
-                    </label>
-                </div>
-            </div>
-
             {!loading && !error && (
-                <p className="mat-summary">
-                    <span>Tipova: <b>{types.length}</b></span>
-                    <span>Materijala: <b>{rows.length}</b></span>
-                    <span>Ukupno na stanju: <b>{tons(totalKg)}</b></span>
-                    <span>Vrijednost: <b>{fmtMoney(totalValue)}</b></span>
-                    {negative > 0 && <span className="mat-summary-neg">U minusu: <b>{countLabel(negative)}</b></span>}
-                </p>
+                <div className="ui-kpi-strip">
+                    <StatCard label="Ukupno na stanju" value={tons(totalKg)} hint={locationName || 'sve lokacije'} />
+                    <StatCard label="Vrijednost zaliha" value={fmtMoney(totalValue, 0)} hint="stanje × prosječna nabavna" />
+                    <StatCard label="Materijala u katalogu" value={fmtNum(rows.length)} hint={`${types.length} tipova`} />
+                    <StatCard label="U minusu" value={fmtNum(negative)} hint={negative ? 'provjeri knjiženja' : 'sve uredno'} />
+                </div>
             )}
 
             {status.text && <Alert tone={status.tone} onClose={() => say('')}>{status.text}</Alert>}
 
             {loading ? (
-                <div className="mat-board">{[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 280, borderRadius: 14 }} />)}</div>
+                <div className="ui-skeleton" style={{ height: 360, borderRadius: 16 }} />
             ) : error ? (
                 <Alert tone="danger">{error}</Alert>
-            ) : !columns.length ? (
-                <EmptyState icon={Boxes} title={search ? 'Nema rezultata' : 'Katalog je prazan'} text={search ? 'Probaj drugi naziv.' : 'Dodaj tip (npr. Željezo) pa materijale.'} />
             ) : (
-                <div className="mat-board" ref={boardRef}>
-                    {columns.map((col) => (
-                        <section key={col.name} className="mat-col" aria-label={col.name} style={{ borderTopColor: metalPalette(col.name).mid }}>
-                            <header className="mat-col-head">
-                                <div style={{ minWidth: 0 }}>
-                                    <h2>{col.name}</h2>
-                                    <span>{countLabel(col.items.length)}</span>
-                                </div>
-                                <div className="mat-col-actions">
-                                    <b>{tons(col.totalKg)}</b>
-                                    <Button variant="soft" size="sm" icon={Plus} aria-label={`Dodaj materijal u ${col.name}`} title="Dodaj materijal" onClick={() => openNewMaterial(col.name)} />
-                                    {col.id && <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Preimenuj tip ${col.name}`} title="Preimenuj tip" onClick={() => { setFormError(''); setTypeForm({ id: col.id, name: col.name }); }} />}
-                                    {col.id && <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši tip ${col.name}`} title="Obriši tip" onClick={() => deleteType(col)} />}
-                                </div>
-                            </header>
-                            {col.items.length ? (
-                                <div className="mat-table">
-                                    <div className="mat-tr mat-th" aria-hidden="true">
-                                        <span>Materijal</span>
-                                        <span>Na stanju</span>
-                                        <span>KM/kg</span>
-                                    </div>
-                                    {col.items.map((row) => {
-                                        const code = displayCode(row.code);
-                                        return (
-                                            <button key={row.materialId} type="button" className="mat-tr mat-row" onClick={() => setDetail(row)}>
-                                                <span className="mat-name"><b>{row.materialName}</b>{code && <small>{code}</small>}{row.archived && <small className="mat-archived">obrisan — ostalo stanje, obriši do kraja</small>}</span>
-                                                <span className="mat-stock" data-state={stockState(row.stockKg)}>{fmtNum(row.stockKg)} kg</span>
-                                                <span className="mat-price">{toNum(row.buyPrice) > 0 ? fmtPrice(row.buyPrice) : '—'}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <p className="mat-empty">Nema materijala. Dodaj prvi na +.</p>
-                            )}
-                        </section>
-                    ))}
+                <div className="mat-layout">
+                    <nav className="ui-card mat-types" aria-label="Tipovi materijala">
+                        <button type="button" className="mat-type" aria-pressed={activeType === ALL} onClick={() => setActiveType(ALL)}>
+                            <span>Svi materijali</span><small>{tons(totalKg)}</small>
+                        </button>
+                        {typeChips.map(([name]) => (
+                            <button key={name} type="button" className="mat-type" aria-pressed={activeType === name} onClick={() => setActiveType(name)}>
+                                <span className="mat-type-dot" style={{ background: metalPalette(name).mid }} aria-hidden="true" />
+                                <span>{name}</span><small>{tons(typeKg.get(name) || 0)}</small>
+                            </button>
+                        ))}
+                        <button type="button" className="mat-type-add" onClick={() => { setFormError(''); setTypeForm({ id: null, name: '' }); }}>+ Novi tip</button>
+                    </nav>
+
+                    <section className="ui-card mat-main">
+                        <div className="mat-main-head">
+                            <div className="mat-main-title">
+                                <h2>{activeType === ALL ? 'Svi materijali' : activeType}</h2>
+                                <span>{countLabel(columns.reduce((n, c) => n + c.items.length, 0))} · {tons(columns.reduce((n, c) => n + c.totalKg, 0))}</span>
+                            </div>
+                            <div className="mat-main-tools">
+                                <input className="ui-input mat-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Naziv ili šifra" aria-label="Traži materijal" />
+                                <select className="ui-input mat-sort" value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Redoslijed">
+                                    <option value="name">Po nazivu</option>
+                                    <option value="stock">Po stanju</option>
+                                    <option value="code">Po šifri</option>
+                                </select>
+                                <label className="mat-check">
+                                    <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
+                                    Samo sa stanjem
+                                </label>
+                                {activeType !== ALL && activeColumn?.id && (
+                                    <>
+                                        <Button variant="secondary" size="sm" icon={Pencil} onClick={() => { setFormError(''); setTypeForm({ id: activeColumn.id, name: activeColumn.name }); }}>Preimenuj</Button>
+                                        <Button variant="danger-soft" size="sm" icon={Trash2} onClick={() => deleteType(activeColumn)}>Obriši tip</Button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                        {!columns.length || !columns.some((c) => c.items.length) ? (
+                            <EmptyState icon={Boxes} title={search ? 'Nema rezultata' : 'Nema materijala'} text={search ? 'Probaj drugi naziv.' : 'Dodaj materijal dugmetom gore.'} />
+                        ) : (
+                            <div className="ui-table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Materijal</th>
+                                            {activeType === ALL && <th>Tip</th>}
+                                            <th className="num">Otkup KM/kg</th>
+                                            <th className="num">Prodaja KM/kg</th>
+                                            <th className="num">Na stanju</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {columns.flatMap((col) => col.items.map((row) => {
+                                            const code = displayCode(row.code);
+                                            const state = stockState(row.stockKg);
+                                            return (
+                                                <tr key={row.materialId} className="mat-row" onClick={() => setDetail(row)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setDetail(row); }} aria-label={`${row.materialName}, otvori detalje`}>
+                                                    <td>
+                                                        <div style={{ fontWeight: 500 }}>{row.materialName}</div>
+                                                        {code && <div className="muted" style={{ fontSize: 12 }}>{code}</div>}
+                                                        {row.archived && <div className="mat-archived">obrisan — ostalo stanje, obriši do kraja</div>}
+                                                    </td>
+                                                    {activeType === ALL && <td className="muted">{col.name}</td>}
+                                                    <td className="num">{toNum(row.buyPrice) > 0 ? fmtPrice(row.buyPrice) : '—'}</td>
+                                                    <td className="num">{toNum(row.mktPrice) > 0 ? fmtPrice(row.mktPrice) : '—'}</td>
+                                                    <td className="num" style={{ fontWeight: 600 }}>{fmtNum(row.stockKg)} kg</td>
+                                                    <td><Badge tone={state === 'in' ? 'success' : state === 'neg' ? 'danger' : 'neutral'} dot>{STOCK_LABEL[state]}</Badge></td>
+                                                </tr>
+                                            );
+                                        }))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
                 </div>
             )}
 
@@ -519,6 +539,33 @@ export default function MaterialsPage() {
             </Modal>
 
             <style>{`
+                .mat-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+                .mat-types { padding: 8px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; }
+                .mat-type { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-size: 14px; color: var(--text-2); }
+                .mat-type span:not(.mat-type-dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .mat-type small { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .mat-type:hover:not(:disabled) { background: #f4f4f2; }
+                .mat-type[aria-pressed='true'] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+                .mat-type[aria-pressed='true'] small { color: var(--text); }
+                .mat-type-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+                .mat-type-add { margin: 6px 4px 2px; padding: 10px 8px 4px; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; background: transparent; text-align: left; font-size: 13px; font-weight: 500; color: var(--primary); }
+                .mat-main-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border-soft); }
+                .mat-main-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+                .mat-main-title h2 { font: 600 18px var(--font-display); letter-spacing: -0.02em; }
+                .mat-main-title span { font-size: 13px; color: var(--text-3); }
+                .mat-main-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+                .mat-search { width: 200px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .mat-sort { width: 140px; height: 36px; font-size: 13.5px; }
+                .mat-row { cursor: pointer; }
+                .mat-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+                @media (max-width: 900px) {
+                    .mat-layout { grid-template-columns: minmax(0, 1fr); }
+                    .mat-types { position: static; flex-direction: row; overflow-x: auto; }
+                    .mat-type { width: auto; flex-shrink: 0; }
+                    .mat-type small { display: none; }
+                    .mat-type-add { border-top: 0; margin: 0; padding: 10px 12px; white-space: nowrap; }
+                    .mat-search { width: 100%; }
+                }
                 .mat-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
                 .mat-toolbar .grow { flex: 1 1 280px; max-width: 440px; }
                 .mat-toolbar .ui-input { height: 46px; font-size: 14.5px; border-radius: 12px; }
@@ -552,7 +599,7 @@ export default function MaterialsPage() {
                 .mat-th span + span, .mat-stock, .mat-price { text-align: right; }
                 .mat-row { width: 100%; min-height: 50px; border: 0; border-bottom: 1px solid var(--surface-3); background: transparent; text-align: left; cursor: pointer; font-family: inherit; transition: background .15s; }
                 .mat-row:last-child { border-bottom: 0; }
-                .mat-row:hover { background: var(--primary-50); }
+                .mat-row:hover { background: var(--surface-hover); }
                 .mat-row:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
                 .mat-name { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; }
                 .mat-name b { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }

@@ -1,15 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, ChevronRight, Package, Plus, Printer, RotateCcw, Trash2, UserRound } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronRight, Package, Plus, Printer, RotateCcw } from 'lucide-react';
 import api from '@/lib/api';
 import MaterialPicker from '@/components/UI/MaterialPicker';
-import PageHeader from '@/components/UI/PageHeader';
-import Card from '@/components/UI/Card';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
-import EmptyState from '@/components/UI/EmptyState';
 import { Badge } from '@/components/UI/Badge';
 import { fmtDateTime, fmtMoney, fmtNum } from '@/lib/format';
 import { formatPickedMaterial, normalizeApiList, pickedMaterialName, resolveBackendMaterial } from '@/lib/materialsAdapter';
@@ -397,26 +395,39 @@ export default function WalkInPOS({ legal = false }) {
         .reduce((acc, group) => ({ kg: acc.kg + group.kgTotal, amount: acc.amount + group.amountTotal, count: acc.count + 1 }), { kg: 0, amount: 0, count: 0 });
     const previewTotal = parseLocaleNumber(weightKg || 0) * parseLocaleNumber(pricePerKg || 0);
 
+    const isToday = dateFrom === localYmd() && dateTo === localYmd();
+    const initialsOf = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
+    const knownSeller = !legal && sellerName.trim() && history.drivers.some((d) => d.name === sellerName.trim());
+    const sellerInfo = legal
+        ? (selectedSupplier ? [selectedSupplier.jib ? `JIB ${selectedSupplier.jib}` : '', selectedSupplier.pdv ? 'PDV obveznik' : '', selectedSupplier.city || ''].filter(Boolean).join(' · ') : '')
+        : (knownSeller ? 'Poznat prodavac — dokument je popunjen iz zadnjeg otkupa' : '');
+
     return (
         <div className="ui-page walkin-page">
-            <PageHeader
-                title={legal ? 'Direktan otkup — pravna lica' : 'Direktan otkup — fizička lica'}
-                subtitle={`Brza kupovina materijala od ${legal ? 'pravnih lica (dobavljača)' : 'fizičkih lica'} — stavke, obračun i štampa ulaza robe`}
-            />
+            <div className="ui-page-header">
+                <div style={{ minWidth: 0 }}>
+                    <h1 className="ui-page-title">Direktan otkup</h1>
+                    <div className="ui-page-subtitle">Bez vage na kapiji — kilaža se upisuje ručno, roba ide na stanje, isplata se štampa</div>
+                </div>
+                <nav className="walkin-switch no-print" aria-label="Vrsta prodavca">
+                    <Link href="/gate/walk-in" aria-current={!legal ? 'page' : undefined}>Fizičko lice</Link>
+                    <Link href="/gate/walk-in-legal" aria-current={legal ? 'page' : undefined}>Pravno lice</Link>
+                </nav>
+            </div>
 
             <div className="walkin-grid">
-                <div className="stack" style={{ minWidth: 0 }}>
-                    <Card
-                        title={legal ? 'Dobavljač' : 'Prodavac'}
-                        subtitle={legal ? 'Pravno lice od kojeg se otkupljuje — bira se iz postojećih dobavljača' : 'Osoba od koje se otkupljuje'}
-                        icon={legal ? Building2 : UserRound}
-                    >
-                        <div className="ui-form-grid">
+                <section className="ui-card walkin-main">
+                    <div className="walkin-section">
+                        <div className="walkin-section-head">
+                            <h2>{legal ? 'Dobavljač' : 'Prodavac'}</h2>
+                            <span>{legal ? 'Bira se iz postojećih dobavljača' : 'Ime predlaže ranije prodavce i njihov dokument'}</span>
+                        </div>
+                        <div className="walkin-fields">
                             {legal ? (
                                 <Field label="Dobavljač" required hint={supplierQuery && !selectedSupplier ? 'Nije pronađen — odaberi iz liste.' : undefined}>
                                     <input
                                         type="text"
-                                        className="ui-input lg"
+                                        className="ui-input"
                                         list="walkin-supplier-options"
                                         value={supplierQuery}
                                         onChange={(event) => setSupplierQuery(event.target.value)}
@@ -430,7 +441,7 @@ export default function WalkInPOS({ legal = false }) {
                                 <Field label="Ime i prezime" required>
                                     <input
                                         type="text"
-                                        className="ui-input lg"
+                                        className="ui-input"
                                         list="walkin-seller-suggestions"
                                         value={sellerName}
                                         onChange={(event) => handleSellerNameChange(event.target.value)}
@@ -441,118 +452,126 @@ export default function WalkInPOS({ legal = false }) {
                                     </datalist>
                                 </Field>
                             )}
-                            <Field label={legal ? 'Broj dokumenta (otpremnica / faktura)' : 'JMBG / broj dokumenta'} hint="Opciono">
-                                <input type="text" className="ui-input lg font-code" list="walkin-doc-suggestions" value={sellerDoc} onChange={(event) => setSellerDoc(event.target.value)} placeholder="—" />
+                            <Field label={legal ? 'Broj otpremnice / fakture' : 'Broj lične karte'} hint="Opciono">
+                                <input type="text" className="ui-input" list="walkin-doc-suggestions" value={sellerDoc} onChange={(event) => setSellerDoc(event.target.value)} placeholder="—" style={{ fontVariantNumeric: 'tabular-nums' }} />
                                 <datalist id="walkin-doc-suggestions">
                                     {history.documents.map((doc) => <option key={doc} value={doc} />)}
                                 </datalist>
                             </Field>
                         </div>
-                    </Card>
+                        {sellerInfo && <div className="walkin-info">{sellerInfo}</div>}
+                    </div>
 
-                    <Card title="Stavke otkupa" subtitle="Odaberi materijal, unesi količinu i cijenu, pa dodaj stavku" icon={Package}>
-                        <div className="stack" style={{ gap: 14 }}>
-                            <button
-                                type="button"
-                                className="ui-input lg walkin-material-btn"
-                                data-selected={Boolean(selectedMaterial)}
-                                onClick={() => setMaterialPickerOpen(true)}
-                            >
-                                <Package size={18} />
-                                <span>{selectedMaterial ? formatPickedMaterial(selectedMaterial) : 'Odaberi materijal iz kataloga'}</span>
-                                <ChevronRight size={16} style={{ marginLeft: 'auto', color: 'var(--text-3)' }} />
-                            </button>
+                    <div className="walkin-section">
+                        <div className="walkin-section-head"><h2>Stavke</h2></div>
+                        <div className="walkin-entry">
+                            <div className="ui-field walkin-entry-material">
+                                <span className="ui-label">Materijal</span>
+                                <button
+                                    type="button"
+                                    className="ui-input walkin-material-btn"
+                                    data-selected={Boolean(selectedMaterial)}
+                                    onClick={() => setMaterialPickerOpen(true)}
+                                >
+                                    <Package size={16} aria-hidden="true" />
+                                    <span>{selectedMaterial ? formatPickedMaterial(selectedMaterial) : 'Odaberi iz kataloga'}</span>
+                                    <ChevronRight size={16} style={{ marginLeft: 'auto', color: 'var(--text-3)' }} aria-hidden="true" />
+                                </button>
+                            </div>
+                            <Field label="Kilaža">
+                                <input type="text" inputMode="decimal" className="ui-input walkin-num" value={weightKg} onChange={(event) => setWeightKg(event.target.value)} placeholder="0 kg" />
+                            </Field>
+                            <Field label="KM / kg">
+                                <input type="text" inputMode="decimal" className="ui-input walkin-num" value={pricePerKg} onChange={(event) => setPricePerKg(event.target.value)} placeholder="0,00" />
+                            </Field>
+                            <Button icon={Plus} onClick={handleAddRow} className="walkin-add">Dodaj</Button>
+                        </div>
+                        {previewTotal > 0 && <div className="walkin-preview">Iznos stavke: <b>{fmtMoney(previewTotal)}</b></div>}
+                        <Alert tone="danger" onClose={() => setFormError('')}>{formError}</Alert>
+                    </div>
 
-                            <div className="walkin-qty-grid">
-                                <Field label="Količina">
-                                    <div className="walkin-unit">
-                                        <input type="text" inputMode="decimal" className="ui-input font-mono" value={weightKg} onChange={(event) => setWeightKg(event.target.value)} placeholder="0" />
-                                        <span>kg</span>
-                                    </div>
-                                </Field>
-                                <Field label="Cijena po kg" hint="Povlači se iz kataloga, može se promijeniti.">
-                                    <div className="walkin-unit">
-                                        <input type="text" inputMode="decimal" className="ui-input font-mono" value={pricePerKg} onChange={(event) => setPricePerKg(event.target.value)} placeholder="0,00" />
-                                        <span>KM</span>
-                                    </div>
-                                </Field>
-                                <div className="walkin-preview">
-                                    <span className="muted">Iznos stavke</span>
-                                    <b>{fmtMoney(previewTotal)}</b>
+                    <div className="walkin-table" role="table" aria-label="Stavke otkupa">
+                        <div className="walkin-tr walkin-th" role="row">
+                            <span role="columnheader">Materijal</span>
+                            <span role="columnheader" className="num">Kilaža</span>
+                            <span role="columnheader" className="num">KM / kg</span>
+                            <span role="columnheader" className="num">Iznos</span>
+                            <span role="columnheader"><span className="sr-only">Ukloni</span></span>
+                        </div>
+                        {rows.length === 0 ? (
+                            <div className="walkin-empty">Još nema stavki — dodaj prvu iznad.</div>
+                        ) : rows.map((row) => (
+                            <div key={row.id} className="walkin-tr" role="row">
+                                <span role="cell" className="walkin-mat">{row.label}</span>
+                                <span role="cell" className="num">{fmtNum(row.weightKg, 2)} kg</span>
+                                <span role="cell" className="num">
+                                    <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        className="ui-input walkin-price"
+                                        value={row.pricePerKg}
+                                        onChange={(event) => updateRow(row.id, { pricePerKg: event.target.value })}
+                                        aria-label={`Cijena za ${row.label}`}
+                                    />
+                                </span>
+                                <span role="cell" className="num" style={{ fontWeight: 600 }}>{fmtMoney(row.total)}</span>
+                                <span role="cell" className="num">
+                                    <button type="button" className="walkin-x" aria-label={`Ukloni ${row.label}`} onClick={() => setRows((prev) => prev.filter((item) => item.id !== row.id))}>×</button>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="walkin-foot">
+                        <div className="walkin-sums">
+                            <div><span>Ukupno</span><b>{fmtNum(totalKg, 2)} kg</b></div>
+                            <div><span>Za isplatu</span><strong>{fmtMoney(grandTotal)}</strong></div>
+                        </div>
+                        <Button variant="primary" size="xl" icon={Printer} onClick={handleFinalize} disabled={finalizing}>
+                            {finalizing ? 'Obrada u toku...' : 'Završi i štampaj isplatu'}
+                        </Button>
+                    </div>
+                </section>
+
+                <aside className="walkin-side">
+                    <div className="ui-card walkin-kpis">
+                        <div><span>{isToday ? 'Danas otkupljeno' : 'Otkupljeno u periodu'}</span><b>{fmtNum(periodTotals.kg)} kg</b></div>
+                        <div><span>Isplaćeno</span><b>{fmtMoney(periodTotals.amount, 0)}</b></div>
+                    </div>
+
+                    <section className="ui-card walkin-list">
+                        <div className="walkin-list-head">
+                            <h2>{isToday ? 'Današnji otkupi' : 'Otkupi u periodu'}</h2>
+                            <span className="muted">{fmtNum(periodTotals.count)}</span>
+                        </div>
+                        <div className="walkin-dates no-print">
+                            <input type="date" className="ui-input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="Od datuma" />
+                            <input type="date" className="ui-input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="Do datuma" />
+                            {!isToday && <Button variant="secondary" size="sm" onClick={() => { const t = localYmd(); setDateFrom(t); setDateTo(t); }}>Danas</Button>}
+                        </div>
+                        {listError && <div style={{ padding: '0 18px 12px' }}><Alert tone="danger" onClose={() => setListError('')}>{listError}</Alert></div>}
+                        {groupedPurchaseHistory.length === 0 ? (
+                            <div className="walkin-list-empty">Nema otkupa u izabranom periodu.</div>
+                        ) : groupedPurchaseHistory.map((group) => (
+                            <div key={group.key} className="walkin-row" data-void={group.allStorniran}>
+                                <span className="walkin-avatar" aria-hidden="true">{initialsOf(sellerOf(group.first))}</span>
+                                <div className="walkin-row-main">
+                                    <b>{sellerOf(group.first) || '—'}</b>
+                                    <span>{group.materialsLabel} · {fmtNum(group.kgTotal, 1)} kg</span>
+                                    {(group.allStorniran || group.anyStorniran) && <Badge tone={group.allStorniran ? 'danger' : 'warning'}>{group.allStorniran ? 'Storniran' : 'Djelomično storniran'}</Badge>}
+                                </div>
+                                <div className="walkin-row-side">
+                                    <b>{fmtMoney(group.amountTotal)}</b>
+                                    <span>{fmtDateTime(group.first.date || group.first.createdAt).split(' ').pop()}</span>
+                                    <span className="walkin-row-actions no-print">
+                                        <button type="button" onClick={() => handleReprintGroup(group.tickets)} aria-label="Štampaj ponovo" title="Štampaj"><Printer size={14} /></button>
+                                        {group.canVoid && <button type="button" onClick={() => handleVoidPurchase(group)} aria-label="Storniraj otkup" title="Storno"><RotateCcw size={14} /></button>}
+                                    </span>
                                 </div>
                             </div>
-
-                            <div className="row" style={{ justifyContent: 'flex-end' }}>
-                                <Button size="lg" icon={Plus} onClick={handleAddRow}>Dodaj stavku</Button>
-                            </div>
-                            <Alert tone="danger" onClose={() => setFormError('')}>{formError}</Alert>
-
-                            {rows.length > 0 ? (
-                                <div className="ui-card" style={{ overflow: 'hidden' }}>
-                                    <div className="ui-table-wrap">
-                                        <table>
-                                            <thead>
-                                                <tr>
-                                                    <th>Materijal</th>
-                                                    <th className="num">Količina</th>
-                                                    <th className="num">Cijena / kg</th>
-                                                    <th className="num">Ukupno</th>
-                                                    <th style={{ width: 48 }} />
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {rows.map((row) => (
-                                                    <tr key={row.id}>
-                                                        <td style={{ fontWeight: 600 }}>{row.label}</td>
-                                                        <td className="num">{fmtNum(row.weightKg, 2)} kg</td>
-                                                        <td className="num">
-                                                            <input
-                                                                type="text"
-                                                                inputMode="decimal"
-                                                                className="ui-input font-mono"
-                                                                value={row.pricePerKg}
-                                                                onChange={(event) => updateRow(row.id, { pricePerKg: event.target.value })}
-                                                                style={{ width: 100, height: 32, textAlign: 'right' }}
-                                                                aria-label={`Cijena za ${row.label}`}
-                                                            />
-                                                        </td>
-                                                        <td className="num" style={{ fontWeight: 700 }}>{fmtMoney(row.total)}</td>
-                                                        <td>
-                                                            <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Ukloni ${row.label}`} onClick={() => setRows((prev) => prev.filter((item) => item.id !== row.id))} />
-                                                        </td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="walkin-empty">Još nema stavki. Dodaj prvu stavku iznad.</div>
-                            )}
-                        </div>
-                    </Card>
-                </div>
-
-                <div className="stack walkin-side">
-                    <section className="ui-card walkin-total">
-                        <div className="ui-card-header">
-                            <div className="ui-card-title">Obračun</div>
-                            <Badge tone="outline">{rows.length} {rows.length === 1 ? 'stavka' : 'stavki'}</Badge>
-                        </div>
-                        <div className="ui-card-body stack" style={{ gap: 14 }}>
-                            <div className="row-between"><span className="muted">{legal ? 'Dobavljač' : 'Prodavac'}</span><b>{sellerLabel || '—'}</b></div>
-                            <div className="row-between"><span className="muted">Ukupna količina</span><b className="font-mono">{fmtNum(totalKg, 2)} kg</b></div>
-                            <div className="walkin-grand">
-                                <span>Ukupno za isplatu</span>
-                                <strong>{fmtMoney(grandTotal)}</strong>
-                            </div>
-                            <Button variant="success" size="xl" block icon={Printer} onClick={handleFinalize} disabled={finalizing}>
-                                {finalizing ? 'Obrada u toku...' : 'Završi i štampaj'}
-                            </Button>
-                            <div className="ui-hint" style={{ textAlign: 'center' }}>Stanje skladišta se odmah uvećava, a ulaz robe se štampa.</div>
-                        </div>
+                        ))}
                     </section>
-                </div>
+                </aside>
             </div>
 
             <MaterialPicker
@@ -567,121 +586,83 @@ export default function WalkInPOS({ legal = false }) {
                 onMaterialCreated={() => refreshMaterials().catch(() => null)}
             />
 
-            <Card
-                title={legal ? 'Lista otkupa od pravnih lica' : 'Lista otkupa od fizičkih lica'}
-                subtitle={`${fmtNum(periodTotals.count)} otkupa · ${fmtNum(periodTotals.kg)} kg · ${fmtMoney(periodTotals.amount)} (bez storniranih)`}
-                flush
-                actions={(
-                    <div className="row no-print" style={{ gap: 6, flexWrap: 'wrap' }}>
-                        <input type="date" className="ui-input" style={{ width: 150, height: 32 }} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="Od datuma" />
-                        <span className="muted">–</span>
-                        <input type="date" className="ui-input" style={{ width: 150, height: 32 }} value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="Do datuma" />
-                        <Button variant="secondary" size="sm" onClick={() => { const t = localYmd(); setDateFrom(t); setDateTo(t); }}>Danas</Button>
-                    </div>
-                )}
-            >
-                {listError && <div style={{ padding: '12px 18px 0' }}><Alert tone="danger" onClose={() => setListError('')}>{listError}</Alert></div>}
-                {groupedPurchaseHistory.length === 0 ? (
-                    <EmptyState title="Nema direktnih otkupa u izabranom periodu" />
-                ) : (
-                    <div className="ui-table-wrap" style={{ maxHeight: 420 }}>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Vrijeme</th>
-                                    <th>{legal ? 'Dobavljač' : 'Osoba'}</th>
-                                    <th>Stavke</th>
-                                    <th className="num">Ukupno kg</th>
-                                    <th className="num">Iznos</th>
-                                    <th>Status</th>
-                                    <th style={{ textAlign: 'right' }}>Akcije</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {groupedPurchaseHistory.map((group) => (
-                                    <tr key={group.key} style={{ opacity: group.allStorniran ? 0.6 : 1 }}>
-                                        <td>{fmtDateTime(group.first.date || group.first.createdAt)}</td>
-                                        <td style={{ fontWeight: 600 }}>{sellerOf(group.first) || '-'}</td>
-                                        <td style={{ maxWidth: 260 }}>
-                                            <span className="font-code" style={{ whiteSpace: 'normal' }}>{group.materialsLabel}</span>
-                                        </td>
-                                        <td className="num">{fmtNum(group.kgTotal, 2)}</td>
-                                        <td className="num" style={{ fontWeight: 600 }}>{fmtMoney(group.amountTotal)}</td>
-                                        <td>
-                                            {group.allStorniran
-                                                ? <Badge tone="danger" dot>Storniran</Badge>
-                                                : group.anyStorniran
-                                                    ? <Badge tone="warning" dot>Djelomično storniran</Badge>
-                                                    : <Badge tone="success" dot>Aktivan</Badge>}
-                                        </td>
-                                        <td>
-                                            <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                                                <Button variant="ghost" size="sm" icon={Printer} onClick={() => handleReprintGroup(group.tickets)}>Štampaj</Button>
-                                                {group.canVoid && (
-                                                    <Button variant="danger-soft" size="sm" icon={RotateCcw} onClick={() => handleVoidPurchase(group)}>Storno</Button>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </Card>
-
             <style>{`
-                .walkin-grid {
-                    display: grid;
-                    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-                    gap: 16px;
-                    align-items: start;
-                }
-                .walkin-side { position: sticky; top: 0; }
-                .walkin-material-btn {
-                    display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
-                    font-weight: 600; color: var(--text-2);
-                }
-                .walkin-material-btn svg:first-child { color: var(--primary); }
-                .walkin-material-btn[data-selected='true'] { background: var(--primary-50); border-color: var(--primary-200); color: var(--text); }
-                .walkin-qty-grid { display: grid; grid-template-columns: 1fr 1fr minmax(150px, .8fr); gap: 14px; align-items: start; }
-                .walkin-unit { display: flex; align-items: stretch; }
-                .walkin-unit .ui-input {
-                    height: 54px; font-size: 24px; font-weight: 600; text-align: right;
-                    border-top-right-radius: 0; border-bottom-right-radius: 0;
-                }
-                .walkin-unit span {
-                    display: grid; place-items: center; min-width: 54px; padding: 0 10px;
-                    border: 1px solid var(--border-strong); border-left: none;
-                    border-radius: 0 var(--radius) var(--radius) 0;
-                    background: var(--surface-3); color: var(--text-2); font-weight: 700;
-                }
-                .walkin-preview {
-                    display: grid; gap: 4px; align-self: stretch; align-content: center; text-align: right;
-                    padding: 10px 14px; margin-top: 21px; height: 54px;
-                    border-radius: var(--radius); background: var(--surface-2); border: 1px dashed var(--border-strong);
-                }
-                .walkin-preview span { font-size: 11.5px; }
-                .walkin-preview b { font-size: 16px; font-variant-numeric: tabular-nums; }
-                .walkin-empty {
-                    padding: 18px; text-align: center; color: var(--text-3); font-size: 12.5px;
-                    border: 1px dashed var(--border-strong); border-radius: var(--radius);
-                }
-                .walkin-total { border-top: 3px solid var(--success); }
-                .walkin-grand {
-                    display: grid; gap: 4px; padding: 16px; border-radius: var(--radius-lg);
-                    background: var(--success-50); text-align: right;
-                }
-                .walkin-grand span { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--success-ink); }
-                .walkin-grand strong { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+                .walkin-switch { display: flex; padding: 4px; background: #ededea; border-radius: 12px; }
+                .walkin-switch a { display: flex; align-items: center; height: 38px; padding: 0 18px; border-radius: 9px; font-weight: 500; color: #5b6068; }
+                .walkin-switch a[aria-current='page'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(15,18,24,.12); }
+                .walkin-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+                .walkin-main { overflow: hidden; }
+                .walkin-section { padding: 20px 22px; border-bottom: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 14px; }
+                .walkin-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+                .walkin-section-head h2 { font-size: 15px; font-weight: 600; }
+                .walkin-section-head span { font-size: 12.5px; color: var(--text-3); }
+                .walkin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+                .walkin-info { padding: 10px 12px; border-radius: 10px; background: #f7f7f5; font-size: 13px; color: var(--text-3); }
+                .walkin-entry { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+                .walkin-entry > .ui-field { flex: 1 1 110px; }
+                .walkin-entry > .walkin-entry-material { flex: 3 1 220px; }
+                .walkin-material-btn { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; font-weight: 500; color: var(--text-3); }
+                .walkin-material-btn[data-selected='true'] { color: var(--text); font-weight: 600; }
+                .walkin-material-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .walkin-num { font-variant-numeric: tabular-nums; }
+                .walkin-add { height: 40px; }
+                .walkin-preview { font-size: 13px; color: var(--text-3); }
+                .walkin-preview b { color: var(--text); font-variant-numeric: tabular-nums; }
+                .walkin-tr { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px 130px 44px; align-items: center; gap: 8px; padding: 12px 22px; border-bottom: 1px solid var(--border-soft); font-variant-numeric: tabular-nums; }
+                .walkin-th { padding: 10px 22px; font-size: 12px; font-weight: 500; color: var(--text-3); background: var(--surface-2); }
+                .walkin-tr .num { text-align: right; }
+                .walkin-mat { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+                .walkin-price { height: 32px; text-align: right; width: 100%; }
+                .walkin-x { width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #8a9099; font-size: 18px; padding: 0; }
+                .walkin-empty { padding: 20px 22px; text-align: center; font-size: 13px; color: var(--text-3); border-bottom: 1px solid var(--border-soft); }
+                .walkin-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 22px; background: var(--surface-2); }
+                .walkin-sums { display: flex; gap: 32px; align-items: flex-end; }
+                .walkin-sums div { display: flex; flex-direction: column; }
+                .walkin-sums span { font-size: 13px; color: var(--text-3); }
+                .walkin-sums b { font: 600 22px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .walkin-sums strong { font: 600 32px/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .walkin-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+                .walkin-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .walkin-kpis div { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; }
+                .walkin-kpis div + div { border-left: 1px solid var(--border-soft); }
+                .walkin-kpis span { font-size: 13px; color: var(--text-3); }
+                .walkin-kpis b { font: 600 24px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .walkin-list { max-height: calc(100vh - 300px); overflow-y: auto; }
+                .walkin-list-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 18px 10px; }
+                .walkin-list-head h2 { font-size: 15px; font-weight: 600; }
+                .walkin-dates { display: flex; gap: 6px; padding: 0 18px 12px; border-bottom: 1px solid var(--border-soft); }
+                .walkin-dates .ui-input { height: 32px; font-size: 13px; padding: 0 8px; min-width: 0; }
+                .walkin-list-empty { padding: 18px; font-size: 13px; color: var(--text-3); }
+                .walkin-row { display: flex; gap: 12px; align-items: flex-start; padding: 13px 18px; border-bottom: 1px solid var(--border-soft); }
+                .walkin-row:hover { background: #fafaf8; }
+                .walkin-row[data-void='true'] { opacity: .55; }
+                .walkin-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-3); color: var(--text-2); display: grid; place-items: center; font-size: 12px; font-weight: 600; flex-shrink: 0; }
+                .walkin-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+                .walkin-row-main b { font-size: 13.5px; }
+                .walkin-row-main span { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+                .walkin-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+                .walkin-row-side b { font-size: 13.5px; }
+                .walkin-row-side > span { font-size: 12px; color: var(--text-3); }
+                .walkin-row-actions { display: flex; gap: 2px; margin-top: 4px; }
+                .walkin-row-actions button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); }
+                .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
                 @media (max-width: 1100px) {
                     .walkin-grid { grid-template-columns: minmax(0, 1fr); }
                     .walkin-side { position: static; }
+                    .walkin-list { max-height: none; }
                 }
                 @media (max-width: 720px) {
-                    .walkin-qty-grid { grid-template-columns: minmax(0, 1fr); }
-                    .walkin-preview { margin-top: 0; }
-                    .walkin-grand strong { font-size: 28px; }
+                    .walkin-switch { width: 100%; }
+                    .walkin-switch a { flex: 1; justify-content: center; }
+                    .walkin-section { padding: 16px; }
+                    .walkin-fields { grid-template-columns: minmax(0, 1fr); }
+                    .walkin-add { flex: 1 1 100%; }
+                    .walkin-tr { grid-template-columns: minmax(0, 1fr) 76px 92px 32px; padding: 12px 16px; }
+                    .walkin-tr > :nth-child(3) { display: none; }
+                    .walkin-th { padding: 10px 16px; }
+                    .walkin-foot { padding: 16px; }
+                    .walkin-foot .ui-btn { width: 100%; }
+                    .walkin-sums strong { font-size: 28px; }
                 }
             `}</style>
         </div>

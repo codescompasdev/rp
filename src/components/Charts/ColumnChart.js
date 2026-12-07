@@ -51,7 +51,7 @@ export default function ColumnChart({ data = [], series = [], height = 260, form
                     const active = hover?.index === i;
                     return (
                         <g key={d.key}>
-                            {active && <rect x={pad.left + band * i} y={pad.top} width={band} height={innerH} fill="var(--primary-50)" />}
+                            {active && <rect x={pad.left + band * i} y={pad.top} width={band} height={innerH} fill="var(--surface-3)" />}
                             {series.map((s, si) => {
                                 const v = Number(d.values?.[s.key] || 0);
                                 const h = (v / top) * innerH;

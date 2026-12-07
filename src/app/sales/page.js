@@ -195,14 +195,14 @@ export default function SalesPage() {
     return (
         <div className="ui-page">
             <PageHeader
-                title="Prodaja i izdavanje"
+                title="Prodajni nalozi"
                 subtitle="Prodajni nalozi — kreiranjem naloga roba se odmah skida sa stanja aktivne lokacije"
                 actions={<Button icon={Plus} onClick={openNew}>Novi prodajni nalog</Button>}
             />
 
             {pageInfo && <Alert tone="success" onClose={() => setPageInfo('')}>{pageInfo}</Alert>}
 
-            <div className="ui-kpi-grid">
+            <div className="ui-kpi-grid kpi-4">
                 <StatCard label="Prodajni nalozi" icon={PackageCheck} value={fmtNum(stats.count)} loading={listLoading} />
                 <StatCard label="Ukupno izdano" icon={Truck} tone="orange" value={fmtWeight(stats.kg)} loading={listLoading} />
                 <StatCard label="Vrijednost" icon={Wallet} tone="success" value={fmtMoney(stats.value, 0)} loading={listLoading} />

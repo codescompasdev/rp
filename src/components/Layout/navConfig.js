@@ -12,19 +12,24 @@ import {
     Mail,
     PackageCheck,
     Scale,
+    ShieldCheck,
     Store,
-    SlidersHorizontal,
+    Truck,
     Users,
 } from 'lucide-react';
 
 /**
- * Navigacija aplikacije. roles: ko vidi grupu/stavku (owner = vlasnik/admin/manager, worker = radnik).
- * Pravila vidljivosti su ista kao ranije; middleware i backend i dalje provjeravaju pristup.
+ * Moduli aplikacije (kao aplikacije na početnoj). Svaki modul ima svoje kartice u gornjoj traci.
+ * roles: ko vidi modul/karticu (owner = vlasnik/admin/manager, worker = radnik).
+ * Middleware i backend i dalje provjeravaju pristup.
  */
 export const NAV_GROUPS = [
     {
-        id: 'owner',
-        title: 'Vlasnik pregled',
+        id: 'pregled',
+        title: 'Pregled',
+        icon: LayoutDashboard,
+        bg: '#eef1ff',
+        fg: '#3445c2',
         roles: ['owner'],
         items: [
             { name: 'Pregled poslovanja', path: '/dashboard', icon: LayoutDashboard },
@@ -32,29 +37,47 @@ export const NAV_GROUPS = [
         ],
     },
     {
-        id: 'gate',
-        title: 'Ulaz i vaga',
+        id: 'vaga',
+        title: 'Vaga',
+        icon: Scale,
+        bg: '#e8f0ff',
+        fg: '#1f55d6',
         roles: ['owner', 'worker'],
         items: [
             { name: 'Vaganje', path: '/gate', icon: Scale },
-            { name: 'Direktan otkup — fizička', path: '/gate/walk-in', icon: HandCoins },
-            { name: 'Direktan otkup — pravna', path: '/gate/walk-in-legal', icon: Building2 },
             { name: 'Najave prijema', path: '/gate/announcements', icon: CalendarClock },
-            { name: 'Configure vage', path: '/gate/configure', icon: SlidersHorizontal, roles: ['owner'] },
         ],
     },
     {
-        id: 'stock',
-        title: 'Stanje i analiza',
+        id: 'otkup',
+        title: 'Otkup',
+        icon: HandCoins,
+        bg: '#e6f5ec',
+        fg: '#137147',
         roles: ['owner', 'worker'],
         items: [
-            { name: 'Materijali (Katalog i Stanje)', path: '/inventory', icon: Boxes },
+            { name: 'Fizička lica', path: '/gate/walk-in', icon: HandCoins },
+            { name: 'Pravna lica', path: '/gate/walk-in-legal', icon: Building2 },
+        ],
+    },
+    {
+        id: 'skladiste',
+        title: 'Skladište',
+        icon: Boxes,
+        bg: '#fdf2e2',
+        fg: '#a35e0a',
+        roles: ['owner', 'worker'],
+        items: [
+            { name: 'Materijali i stanje', path: '/inventory', icon: Boxes },
             { name: 'Analiza i knjiženje', path: '/inventory/transactions', icon: ArrowLeftRight },
         ],
     },
     {
-        id: 'sourcing',
+        id: 'nabava',
         title: 'Nabava',
+        icon: Factory,
+        bg: '#e4f4f2',
+        fg: '#0d6f66',
         roles: ['owner', 'worker'],
         items: [
             { name: 'Dobavljači', path: '/sourcing/suppliers', icon: Factory },
@@ -62,17 +85,23 @@ export const NAV_GROUPS = [
         ],
     },
     {
-        id: 'sales',
-        title: 'Izlaz robe',
+        id: 'prodaja',
+        title: 'Prodaja',
+        icon: Truck,
+        bg: '#fbede6',
+        fg: '#a8492a',
         roles: ['owner', 'worker'],
         items: [
             { name: 'Prodaja na malo', path: '/gate/retail', icon: Store },
-            { name: 'Prodaja i izdavanje', path: '/sales', icon: PackageCheck, roles: ['owner'] },
+            { name: 'Prodajni nalozi', path: '/sales', icon: PackageCheck, roles: ['owner'] },
         ],
     },
     {
-        id: 'system',
-        title: 'Sistem',
+        id: 'admin',
+        title: 'Administracija',
+        icon: ShieldCheck,
+        bg: '#f0f0ee',
+        fg: '#3a3f47',
         roles: ['owner'],
         items: [
             { name: 'Korisnici', path: '/system/users', icon: Users },
@@ -92,7 +121,7 @@ export function visibleNavGroups(role) {
         .filter((group) => group.items.length > 0);
 }
 
-/** Najduže poklapanje putanje → aktivna stavka (npr. /gate/walk-in ne aktivira i /gate). */
+/** Najduže poklapanje putanje → aktivni modul i kartica (npr. /gate/walk-in ne aktivira i /gate). */
 export function findActiveNav(pathname) {
     const path = String(pathname || '');
     let best = null;
@@ -105,24 +134,4 @@ export function findActiveNav(pathname) {
         });
     });
     return best;
-}
-
-const SUB_PAGE_LABELS = {
-    new: 'Novo',
-};
-
-/** Breadcrumb: grupa › stranica › podstranica */
-export function buildBreadcrumb(pathname) {
-    const active = findActiveNav(pathname);
-    if (!active) return [];
-    const crumbs = [
-        { label: active.group.title },
-        { label: active.item.name, href: active.item.path },
-    ];
-    const rest = String(pathname || '').slice(active.item.path.length).split('/').filter(Boolean);
-    if (rest.length) {
-        const last = rest[rest.length - 1];
-        crumbs.push({ label: SUB_PAGE_LABELS[last] || 'Detalji' });
-    }
-    return crumbs;
 }

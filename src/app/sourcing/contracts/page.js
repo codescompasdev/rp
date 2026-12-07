@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, ClipboardList, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import { ClipboardList, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import PageHeader from '@/components/UI/PageHeader';
@@ -471,6 +471,12 @@ export default function ContractsPage() {
     const txQtyKg = tonsToKg(txForm.qtyT);
     const txRemainingNow = detailContract ? orderRemainingKg(detailContract) : 0;
 
+    // panel detalja uvijek pokazuje neku narudžbu (prvu sa liste dok korisnik ne odabere)
+    const firstVisibleId = visibleContracts[0]?.id;
+    useEffect(() => {
+        if (!listLoading && !detailContract && firstVisibleId) openDetail(visibleContracts[0]);
+    }, [listLoading, firstVisibleId]); // eslint-disable-line react-hooks/exhaustive-deps
+
     return (
         <div className="ui-page">
             <PageHeader
@@ -481,121 +487,74 @@ export default function ContractsPage() {
 
             {pageInfo && <Alert tone="success" onClose={() => setPageInfo('')}>{pageInfo}</Alert>}
 
-            <div className="ui-kpi-grid">
-                <StatCard label="Aktivne narudžbe" icon={ClipboardList} value={fmtNum(stats.active)} loading={listLoading} />
-                <StatCard label="Preostalo za prijem" icon={ArrowDownToLine} value={fmtTons(stats.buyRemaining)} hint="aktivne nabavke" loading={listLoading} />
-                <StatCard label="Preostalo za isporuku" icon={ArrowUpFromLine} tone="orange" value={fmtTons(stats.sellRemaining)} hint="aktivne prodaje" loading={listLoading} />
-                <StatCard label="Završene" icon={CheckCircle2} tone="success" value={fmtNum(stats.finished)} loading={listLoading} />
+            <div className="ui-kpi-grid kpi-4">
+                <StatCard label="Aktivne narudžbe" value={fmtNum(stats.active)} loading={listLoading} />
+                <StatCard label="Preostalo za prijem" value={fmtTons(stats.buyRemaining)} hint="aktivne nabavke" loading={listLoading} />
+                <StatCard label="Preostalo za isporuku" value={fmtTons(stats.sellRemaining)} hint="aktivne prodaje" loading={listLoading} />
+                <StatCard label="Završene" value={fmtNum(stats.finished)} loading={listLoading} />
             </div>
 
-            <Card flush>
-                <div className="ui-toolbar" style={{ padding: 14, borderBottom: '1px solid var(--border)' }}>
-                    <Segmented options={DIRECTION_FILTERS} value={filterDir} onChange={setFilterDir} ariaLabel="Vrsta narudžbe" />
-                    <select className="ui-input" style={{ width: 'auto', minWidth: 150 }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Status">
-                        {STATUS_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                    </select>
-                    <SearchInput className="grow" value={search} onChange={setSearch} placeholder="Pretraži broj, partnera ili materijal..." />
-                </div>
+            <div className="ord-grid">
+                <section className="ui-card ord-list">
+                    <div className="ord-tools">
+                        <Segmented options={DIRECTION_FILTERS} value={filterDir} onChange={setFilterDir} ariaLabel="Vrsta narudžbe" />
+                        <select className="ui-input ord-status" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Status">
+                            {STATUS_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                        </select>
+                        <input className="ui-input ord-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Broj, partner ili materijal" aria-label="Pretraga narudžbi" />
+                    </div>
+                    {listLoading ? (
+                        <div className="stack" style={{ padding: 18, gap: 10 }}>
+                            {[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 64 }} />)}
+                        </div>
+                    ) : visibleContracts.length === 0 ? (
+                        <EmptyState
+                            icon={ClipboardList}
+                            title={contractsList.length ? 'Nema narudžbi za odabrane filtere' : 'Još nema narudžbi'}
+                            text={contractsList.length ? 'Promijeni filter ili pretragu.' : 'Kreiraj prvu narudžbu za nabavku ili prodaju.'}
+                            action={!contractsList.length && <Button icon={Plus} onClick={handleOpenNew}>Nova narudžba</Button>}
+                        />
+                    ) : visibleContracts.map((c) => {
+                        const planned = orderPlannedKg(c);
+                        const done = orderDoneKg(c);
+                        const pct = planned > 0 ? Math.min(100, Math.round((done / planned) * 100)) : 0;
+                        const isSell = orderDirection(c) === 'SELL';
+                        const mats = orderLines(c).map((l) => l.material?.name || l.material?.code).filter(Boolean).join(', ');
+                        return (
+                            <button key={c.id} type="button" className="ord-row" aria-current={detailContract?.id === c.id ? 'true' : undefined} onClick={() => openDetail(c)}>
+                                <span className="ord-row-top">
+                                    <span className="ord-row-title">
+                                        <b>{c.code || c.id}</b>
+                                        <DirectionBadge contract={c} />
+                                        <span className="ord-partner">{orderPartnerName(c) || '-'}</span>
+                                    </span>
+                                    <StatusBadge status={c.status} />
+                                </span>
+                                <span className="ord-progress">
+                                    <span className="ord-track"><i style={{ width: `${pct}%`, background: isSell ? 'var(--out)' : 'var(--in)' }} /></span>
+                                    <b>{pct}%</b>
+                                </span>
+                                <span className="ord-row-sub">
+                                    <span>{mats || '—'}</span>
+                                    <span>{fmtTons(orderRemainingKg(c))} preostalo{c.endDate ? ` · rok ${fmtDate(c.endDate)}` : ''}</span>
+                                </span>
+                            </button>
+                        );
+                    })}
+                </section>
 
-                {listLoading ? (
-                    <div className="stack" style={{ padding: 18, gap: 10 }}>
-                        {[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: 44 }} />)}
-                    </div>
-                ) : visibleContracts.length === 0 ? (
-                    <EmptyState
-                        icon={ClipboardList}
-                        title={contractsList.length ? 'Nema narudžbi za odabrane filtere' : 'Još nema narudžbi'}
-                        text={contractsList.length ? 'Promijeni filter ili pretragu.' : 'Kreiraj prvu narudžbu za nabavku ili prodaju.'}
-                        action={!contractsList.length && <Button icon={Plus} onClick={handleOpenNew}>Nova narudžba</Button>}
-                    />
-                ) : (
-                    <div className="ui-table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Narudžba</th>
-                                    <th>Vrsta</th>
-                                    <th>Partner</th>
-                                    <th style={{ minWidth: 240 }}>Materijali (ispunjeno / plan)</th>
-                                    <th style={{ minWidth: 180 }}>Ispunjenost</th>
-                                    <th className="num">Preostalo</th>
-                                    <th>Status</th>
-                                    <th style={{ width: 90 }} />
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibleContracts.map((c) => {
-                                    const lines = orderLines(c);
-                                    const planned = orderPlannedKg(c);
-                                    const done = orderDoneKg(c);
-                                    const remaining = orderRemainingKg(c);
-                                    const isTotal = c.qtyMode === 'TOTAL';
-                                    return (
-                                        <tr key={c.id} onClick={() => openDetail(c)} style={{ cursor: 'pointer' }}>
-                                            <td>
-                                                <div style={{ fontWeight: 700 }}>{c.code || c.id}</div>
-                                                <div className="muted" style={{ fontSize: 11.5 }}>{c.period || '-'}</div>
-                                            </td>
-                                            <td><DirectionBadge contract={c} /></td>
-                                            <td style={{ fontWeight: 500 }}>{orderPartnerName(c) || '-'}</td>
-                                            <td>
-                                                <div style={{ display: 'grid', gap: 6 }}>
-                                                    {lines.map((l) => (
-                                                        <div key={l.id || l.materialId} style={{ display: 'grid', gap: 3 }}>
-                                                            <div className="row-between" style={{ fontSize: 12 }}>
-                                                                <span className="font-code" style={{ fontWeight: 600 }}>{l.material?.code || '-'}</span>
-                                                                <span className="font-mono muted">
-                                                                    {isTotal ? fmtTons(l.doneKg) : tonsPair(l.doneKg, l.qtyKg)}
-                                                                </span>
-                                                            </div>
-                                                            {!isTotal && <ProgressBar size="sm" value={l.doneKg} max={l.qtyKg} tolerancePct={toNum(c.tolerance)} />}
-                                                        </div>
-                                                    ))}
-                                                    {!lines.length && <span className="muted">-</span>}
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <ProgressBar
-                                                    value={done}
-                                                    max={planned}
-                                                    tolerancePct={toNum(c.tolerance)}
-                                                    valueText={planned > 0 ? `${fmtNum((done / planned) * 100)}%` : '-'}
-                                                    footLeft={`${fmtTons(done)} od ${fmtTons(planned)}`}
-                                                    tone={c.status === 'Otkazan' ? 'neutral' : undefined}
-                                                />
-                                            </td>
-                                            <td className="num" style={{ fontWeight: 700 }}>{fmtTons(remaining)}</td>
-                                            <td><StatusBadge status={c.status} /></td>
-                                            <td onClick={(e) => e.stopPropagation()}>
-                                                <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                                                    <Button variant="ghost" size="sm" icon={Eye} aria-label={`Detalji ${c.code}`} title="Detalji" onClick={() => openDetail(c)} />
-                                                    <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${c.code}`} title="Uredi" onClick={() => handleOpenEdit(c)} />
-                                                    <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Obriši ${c.code}`} title="Obriši" onClick={() => handleDelete(c)} />
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-                {!listLoading && visibleContracts.length > 0 && (
-                    <div className="muted" style={{ padding: '10px 18px', borderTop: '1px solid var(--border)', fontSize: 12 }}>
-                        {visibleContracts.length} od {contractsList.length} narudžbi
-                    </div>
-                )}
-            </Card>
-
-            {/* ---------- Detalji narudžbe ---------- */}
-            <Modal
-                open={Boolean(detailContract)}
-                onClose={() => { if (!txFormOpen) setDetailContract(null); }}
-                title={detailContract ? `Narudžba ${detailContract.code}` : ''}
-                subtitle={detailContract ? `${orderPartnerName(detailContract) || '-'} · ${detailContract.direction === 'SELL' ? 'prodaja (vaganje IZLAZ)' : 'nabavka (vaganje ULAZ)'}` : ''}
-                width={860}
-            >
-                {detailContract && (
+                <aside className="ui-card ord-detail" aria-label="Detalji narudžbe">
+                    {!detailContract ? (
+                        <div className="muted" style={{ padding: 22 }}>Odaberi narudžbu iz liste da vidiš ispunjenost i knjiženja.</div>
+                    ) : (
+                        <div className="ord-detail-body">
+                            <div className="row-between" style={{ alignItems: 'flex-start', gap: 12 }}>
+                                <div style={{ minWidth: 0 }}>
+                                    <h2 className="ord-detail-title">{detailContract.code}</h2>
+                                    <div className="muted" style={{ fontSize: 13.5 }}>{orderPartnerName(detailContract) || '-'} · {detailContract.direction === 'SELL' ? 'prodaja (vaganje IZLAZ)' : 'nabavka (vaganje ULAZ)'}</div>
+                                </div>
+                                <Button variant="secondary" size="sm" icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi</Button>
+                            </div>
                     <div className="stack" style={{ gap: 20 }}>
                         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                             <DirectionBadge contract={detailContract} />
@@ -730,12 +689,39 @@ export default function ContractsPage() {
 
                         <div className="ui-modal-footer" style={{ marginTop: 0 }}>
                             <Button variant="danger-soft" icon={Trash2} onClick={() => handleDelete(detailContract)}>Obriši</Button>
-                            <Button variant="secondary" onClick={() => setDetailContract(null)}>Zatvori</Button>
                             <Button icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi narudžbu</Button>
                         </div>
                     </div>
-                )}
-            </Modal>
+                        </div>
+                    )}
+                </aside>
+            </div>
+
+            <style>{`
+                .ord-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(340px, 5fr); gap: 16px; align-items: start; }
+                .ord-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
+                .ord-status { width: auto; min-width: 140px; height: 36px; font-size: 13.5px; }
+                .ord-search { flex: 1 1 180px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
+                .ord-row { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 16px 18px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; background: transparent; text-align: left; color: var(--text); }
+                .ord-row:hover:not(:disabled) { background: #fafaf8; }
+                .ord-row[aria-current='true'] { background: #f7f7f5; box-shadow: inset 3px 0 0 var(--ink); }
+                .ord-row-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+                .ord-row-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+                .ord-row-title b { font-variant-numeric: tabular-nums; }
+                .ord-partner { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .ord-progress { display: flex; align-items: center; gap: 14px; }
+                .ord-progress b { width: 44px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+                .ord-track { flex: 1; height: 6px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+                .ord-track i { display: block; height: 100%; border-radius: 999px; }
+                .ord-row-sub { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .ord-row-sub span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .ord-detail { position: sticky; top: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
+                .ord-detail-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 20px; }
+                .ord-detail-title { font: 600 22px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                @media (max-width: 1100px) { .ord-grid { grid-template-columns: minmax(0, 1fr); } .ord-detail { position: static; max-height: none; } }
+                @media (max-width: 640px) { .ord-row-sub { flex-direction: column; gap: 2px; } }
+            `}</style>
+
 
             {/* ---------- Ručna transakcija ---------- */}
             <Modal

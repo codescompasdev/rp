@@ -14,7 +14,6 @@ import Alert from '@/components/UI/Alert';
 import Segmented from '@/components/UI/Segmented';
 import EmptyState from '@/components/UI/EmptyState';
 import { Badge } from '@/components/UI/Badge';
-import ColumnChart from '@/components/Charts/ColumnChart';
 import BarList from '@/components/Charts/BarList';
 import Legend from '@/components/Charts/Legend';
 import { addDaysYmd, fmtCompact, fmtDate, fmtDateTime, fmtDayShort, fmtKg, fmtNum, fmtWeight, localYmd } from '@/lib/format';
@@ -40,6 +39,30 @@ const TYPE_OPTIONS = [
 ];
 
 const HISTORY_PAGE = 100;
+
+/** Dnevni ulaz iznad linije, izlaz ispod — kao u dizajnu (bez biblioteke). */
+function DivergingDaily({ data }) {
+    const max = Math.max(1, ...data.map((d) => Math.max(d.values.inKg, d.values.outKg)));
+    const step = Math.max(1, Math.ceil(data.length / 6));
+    return (
+        <div className="rp-div">
+            <div className="rp-div-axis" aria-hidden="true"><span>{fmtCompact(max)}</span><span>0</span><span>{fmtCompact(max)}</span></div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="rp-div-bars" role="img" aria-label="Ulaz i izlaz po danima">
+                    {data.map((d) => (
+                        <div key={d.key} className="rp-div-col" title={`${d.tooltipLabel} · ulaz ${fmtKg(d.values.inKg)} · izlaz ${fmtKg(d.values.outKg)}`}>
+                            <div className="rp-div-up"><i style={{ height: `${(d.values.inKg / max) * 100}%` }} /></div>
+                            <div className="rp-div-down"><i style={{ height: `${(d.values.outKg / max) * 100}%` }} /></div>
+                        </div>
+                    ))}
+                </div>
+                <div className="rp-div-labels" aria-hidden="true">
+                    {data.map((d, i) => <span key={d.key}>{i % step === 0 ? d.label : ''}</span>)}
+                </div>
+            </div>
+        </div>
+    );
+}
 
 function toIsoDate(value) {
     return localYmd(new Date(value));
@@ -417,7 +440,7 @@ export default function ReportsPage() {
             {loadError && <Alert tone="danger">{loadError}</Alert>}
 
             <div style={{ opacity: loading ? 0.55 : 1, transition: 'opacity .2s', display: 'flex', flexDirection: 'column', gap: 20 }}>
-                <div className="ui-kpi-grid">
+                <div className="ui-kpi-strip">
                     <StatCard label="Ukupno ulaz" icon={ArrowDownToLine} value={fmtWeight(totalIn)} hint={fmtKg(totalIn)} loading={loading && !flow.summary} />
                     <StatCard label="Ukupno izlaz" icon={ArrowUpFromLine} tone="orange" value={fmtWeight(totalOut)} hint={fmtKg(totalOut)} loading={loading && !flow.summary} />
                     <StatCard label="Neto promjena" icon={ArrowLeftRight} tone={totalIn - totalOut >= 0 ? 'success' : 'danger'} value={`${totalIn - totalOut >= 0 ? '+' : ''}${fmtWeight(totalIn - totalOut)}`} hint="ulaz − izlaz" loading={loading && !flow.summary} />
@@ -432,19 +455,12 @@ export default function ReportsPage() {
                     ) : (
                         <div className="stack" style={{ gap: 12 }}>
                             <Legend series={FLOW_SERIES} />
-                            <ColumnChart
-                                data={chartData}
-                                series={FLOW_SERIES}
-                                height={260}
-                                formatValue={(v) => fmtKg(v)}
-                                formatAxis={(v) => fmtCompact(v)}
-                                ariaLabel="Ulaz i izlaz po danima"
-                            />
+                            <DivergingDaily data={chartData} />
                         </div>
                     )}
                 </Card>
 
-                <div className="grid-2">
+                <div className="rp-two">
                     <Card title="Najaktivniji materijali" subtitle="Ukupno kretanje u periodu" flush>
                         {flow.mostActiveProducts.length === 0 ? (
                             <EmptyState title="Nema podataka za period" />
@@ -543,9 +559,22 @@ export default function ReportsPage() {
             </div>
 
             <style>{`
-                .rp-split { display: flex; gap: 2px; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
-                .rp-split span { display: block; height: 100%; }
-                .rp-split span:first-child { border-radius: 999px 0 0 999px; }
+                .rp-split { display: flex; flex-direction: column; gap: 4px; }
+                .rp-split span { display: block; height: 6px; border-radius: 999px; min-width: 2px; }
+                .rp-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+                .rp-div { display: flex; gap: 12px; }
+                .rp-div-axis { display: flex; flex-direction: column; justify-content: space-between; height: 260px; font-size: 11.5px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+                .rp-div-bars { display: flex; gap: 3px; height: 260px; }
+                .rp-div-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+                .rp-div-up, .rp-div-down { flex: 1; display: flex; }
+                .rp-div-up { align-items: flex-end; border-bottom: 1px solid #c9ccd1; }
+                .rp-div-down { align-items: flex-start; }
+                .rp-div-up i, .rp-div-down i { display: block; width: 100%; }
+                .rp-div-up i { background: var(--in); border-radius: 4px 4px 0 0; }
+                .rp-div-down i { background: var(--out); border-radius: 0 0 4px 4px; }
+                .rp-div-labels { display: flex; gap: 3px; margin-top: 8px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .rp-div-labels span { flex: 1; min-width: 0; overflow: visible; white-space: nowrap; }
+                @media (max-width: 1100px) { .rp-two { grid-template-columns: minmax(0, 1fr); } }
             `}</style>
         </div>
     );

@@ -1,9 +1,9 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, ChevronRight, Download, LogOut, MapPin, Menu } from 'lucide-react';
+import { Bell, Download, LayoutGrid, LogOut, MapPin, Search } from 'lucide-react';
 import { getCurrentRole, getRoleLabel, setRoleOverride } from '@/lib/userRole';
 import api from '@/lib/api';
 import { clearAuthSession, getActiveCompanyId, getAuthUser, setActiveCompanyId } from '@/lib/authStorage';
@@ -14,7 +14,8 @@ import {
     markAllNotificationsRead,
     markNotificationRead
 } from '@/lib/notifications';
-import { buildBreadcrumb } from './navConfig';
+import { findActiveNav, visibleNavGroups } from './navConfig';
+import CommandPalette from './CommandPalette';
 
 function mergeNotifications(primary, secondary) {
     const map = new Map();
@@ -43,9 +44,10 @@ function initials(name) {
     return parts.slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 }
 
-const Header = ({ onOpenMenu }) => {
+const Header = () => {
     const pathname = usePathname();
     const [showAlerts, setShowAlerts] = useState(false);
+    const [paletteOpen, setPaletteOpen] = useState(false);
     const [role, setRole] = useState('worker');
     const [installPrompt, setInstallPrompt] = useState(null);
     const [locations, setLocations] = useState([]);
@@ -61,11 +63,26 @@ const Header = ({ onOpenMenu }) => {
     const popoverRef = useRef(null);
     const isAdminUser = String(authUser?.role || '').toLowerCase() === 'admin';
     const isOwnerRole = role === 'owner';
-    const crumbs = buildBreadcrumb(pathname);
+    const active = findActiveNav(pathname);
+    // modul kako ga vidi ova uloga (radnik ne vidi kartice samo za vlasnika)
+    const module = active ? (visibleNavGroups(role).find((group) => group.id === active.group.id) || active.group) : null;
+    const ModuleIcon = module?.icon;
 
     useEffect(() => {
         setRole(getCurrentRole());
         setAuthUser(getAuthUser());
+    }, []);
+
+    // ⌘K / Ctrl+K otvara brzu pretragu sa bilo kog ekrana
+    useEffect(() => {
+        const onKey = (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+                event.preventDefault();
+                setPaletteOpen((open) => !open);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
     }, []);
 
     useEffect(() => {
@@ -331,32 +348,48 @@ const Header = ({ onOpenMenu }) => {
     const userName = authUser?.name || authUser?.email || 'Korisnik';
 
     return (
+        <>
         <header className="app-header">
             <div className="hd-left">
-                <button type="button" className="hd-icon-btn hd-menu-btn" onClick={onOpenMenu} aria-label="Otvori meni">
-                    <Menu size={18} />
-                </button>
-                <nav className="hd-crumbs" aria-label="Putanja">
-                    {crumbs.length === 0 && <span className="hd-crumb-current">MILKUS ERP</span>}
-                    {crumbs.map((crumb, index) => {
-                        const isLast = index === crumbs.length - 1;
-                        return (
-                            <Fragment key={`${crumb.label}-${index}`}>
-                                {index > 0 && <ChevronRight className={isLast ? '' : 'hd-crumb-sep'} size={14} />}
-                                {isLast ? (
-                                    <span className="hd-crumb-current" aria-current="page">{crumb.label}</span>
-                                ) : crumb.href ? (
-                                    <Link href={crumb.href} className="hd-crumb-parent">{crumb.label}</Link>
-                                ) : (
-                                    <span className="hd-crumb-parent">{crumb.label}</span>
-                                )}
-                            </Fragment>
-                        );
-                    })}
-                </nav>
+                <Link href="/" className="hd-apps" aria-label="Sve aplikacije" title="Sve aplikacije" aria-current={pathname === '/' ? 'page' : undefined}>
+                    <LayoutGrid size={16} strokeWidth={2} />
+                </Link>
+                <Link href="/" className="hd-brand" aria-label="Milkus — početna">
+                    <span className="hd-brand-mark" aria-hidden="true">M</span>
+                    <span className="hd-brand-name">Milkus</span>
+                </Link>
+                {module && (
+                    <>
+                        <span className="hd-divider" aria-hidden="true" />
+                        <div className="hd-module">
+                            <span className="app-icon" style={{ width: 28, height: 28, background: module.bg, color: module.fg }} aria-hidden="true">
+                                <ModuleIcon size={16} strokeWidth={1.9} />
+                            </span>
+                            {module.title}
+                        </div>
+                        <nav className="hd-tabs" aria-label={`${module.title} — odjeljci`}>
+                            {module.items.map((item) => (
+                                <Link
+                                    key={item.path}
+                                    href={item.path}
+                                    className="hd-tab"
+                                    aria-current={active.item.path === item.path ? 'page' : undefined}
+                                >
+                                    {item.name}
+                                </Link>
+                            ))}
+                        </nav>
+                    </>
+                )}
             </div>
 
             <div className="hd-right">
+                <button type="button" className="hd-search" onClick={() => setPaletteOpen(true)} aria-label="Brza pretraga (Ctrl+K)">
+                    <Search size={15} aria-hidden="true" />
+                    <span>Pretraži ili pokreni radnju…</span>
+                    <kbd className="hd-kbd">⌘K</kbd>
+                </button>
+
                 {lmeRows.length > 0 && (
                     <div className="hd-ticker" title="LME cijene iz baze">
                         {lmeRows.slice(0, 4).map((row) => {
@@ -382,19 +415,19 @@ const Header = ({ onOpenMenu }) => {
                     >
                         {(locations.length ? locations : [{ id: '', code: 'N/A', name: 'Nema lokacija' }]).map((location) => (
                             <option key={location.id || location.code} value={location.id}>
-                                {location.code ? `${location.code} · ${location.name}` : location.name}
+                                {location.name}
                             </option>
                         ))}
                     </select>
                 ) : (
                     <span className="hd-chip hd-hide-mobile" title="Lokacija">
-                        <MapPin size={14} />
-                        {currentLocation ? `${currentLocation.code} · ${currentLocation.name}` : 'Lokacija automatski dodijeljena'}
+                        {currentLocation ? <span className="hd-live-dot" aria-hidden="true" /> : <MapPin size={14} />}
+                        {currentLocation ? currentLocation.name : 'Lokacija automatski dodijeljena'}
                     </span>
                 )}
 
                 {isAdminUser ? (
-                    <select className="hd-select" value={role} onChange={handleRoleChange} aria-label="Uloga">
+                    <select className="hd-select hd-role" value={role} onChange={handleRoleChange} aria-label="Uloga">
                         <option value="owner">Uloga: Vlasnik</option>
                         <option value="worker">Uloga: Radnik</option>
                     </select>
@@ -476,17 +509,15 @@ const Header = ({ onOpenMenu }) => {
                 </div>
 
                 <div className="hd-user">
-                    <div className="hd-avatar" aria-hidden="true">{initials(userName)}</div>
-                    <div className="hd-user-text">
-                        <div className="hd-user-name">{userName}</div>
-                        <div className="hd-user-role">{getRoleLabel(role)}</div>
-                    </div>
+                    <div className="hd-avatar" title={`${userName} · ${getRoleLabel(role)}`} aria-label={`${userName}, ${getRoleLabel(role)}`} role="img">{initials(userName)}</div>
                     <button type="button" className="ui-btn ghost sm icon-only" onClick={handleLogout} aria-label="Odjava" title="Odjava">
                         <LogOut size={15} />
                     </button>
                 </div>
             </div>
         </header>
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={role} />
+        </>
     );
 };
 

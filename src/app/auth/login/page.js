@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Boxes, ClipboardList, Delete, KeyRound, Lock, Mail, MapPin, Scale } from 'lucide-react';
+import { ArrowRight, Boxes, ChevronRight, ClipboardList, Delete, KeyRound, Lock, Mail, MapPin, Scale } from 'lucide-react';
 import api from '@/lib/api';
 import { getActiveCompanyId, saveAuthSession, setActiveCompanyId } from '@/lib/authStorage';
 import { revealIn, shake } from '@/lib/motion';
@@ -109,41 +109,38 @@ export default function LoginPage() {
             <aside className={styles.brandPanel}>
                 <div className={styles.brandTop}>
                     <div className={styles.logo}>M</div>
-                    <div>
-                        <div className={styles.brandName}>MILKUS ERP</div>
-                        <div className={styles.brandSub}>Compas Codes</div>
-                    </div>
+                    <div className={styles.brandName}>Milkus</div>
                 </div>
                 <div>
-                    <h2 className={styles.brandTitle}>Vaga, otkup, skladište i narudžbe na jednom mjestu.</h2>
+                    <h2 className={styles.brandTitle}>Svaki kilogram.<br /><span>Pod kontrolom.</span></h2>
+                    <p className={styles.brandText}>Vaga, otkup, skladište, nabava i prodaja u jednom sistemu — na svim lokacijama, u realnom vremenu.</p>
                     <ul className={styles.brandList}>
-                        <li><Scale size={18} /> Vaganje ulaza i izlaza sa signalom vage</li>
-                        <li><ClipboardList size={18} /> Narudžbe sa praćenjem ispunjenosti</li>
-                        <li><Boxes size={18} /> Stanje skladišta po lokacijama</li>
+                        <li><Scale size={18} /> Vaganje ulaza i izlaza direktno sa vage</li>
+                        <li><Boxes size={18} /> Stanje materijala po lokacijama</li>
+                        <li><ClipboardList size={18} /> Narudžbe i dnevnik svake radnje</li>
                     </ul>
                 </div>
-                <div className={styles.brandFoot}>Pale · Banja Luka · Bijeljina</div>
+                <div className={styles.brandFoot}><span>Pale · Banja Luka · Bijeljina</span><span>© {new Date().getFullYear()} Milkus d.o.o.</span></div>
             </aside>
 
             <main className={styles.formPanel}>
                 <div className={styles.authCard} ref={cardRef}>
                     {mode === 'location' ? (
                         <>
-                            <h1 className={styles.title}>Odaberi lokaciju</h1>
-                            <p className={styles.subtitle}>Na kojoj lokaciji radiš? Kasnije je možeš promijeniti gore u zaglavlju.</p>
+                            <h1 className={styles.title}>Gdje radiš danas?</h1>
+                            <p className={styles.subtitle}>Lokaciju možeš promijeniti bilo kad u gornjoj traci.</p>
                             <div className="stack" style={{ gap: 10 }}>
-                                {locations.map((location) => (
-                                    <Button
-                                        key={location.id}
-                                        size="lg"
-                                        block
-                                        variant={location.id === getActiveCompanyId() ? 'primary' : 'secondary'}
-                                        icon={MapPin}
-                                        onClick={() => chooseLocation(location.id)}
-                                    >
-                                        {location.code ? `${location.code} · ${location.name}` : location.name}
-                                    </Button>
-                                ))}
+                                {locations.map((location) => {
+                                    const last = location.id === getActiveCompanyId();
+                                    return (
+                                        <button key={location.id} type="button" className={styles.locBtn} data-last={last} onClick={() => chooseLocation(location.id)}>
+                                            <MapPin size={18} aria-hidden="true" />
+                                            <span className={styles.locName}>{location.name}</span>
+                                            {last && <span className={styles.locTag}>Zadnja korištena</span>}
+                                            <ChevronRight size={18} aria-hidden="true" />
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </>
                     ) : mode === 'pin' ? (

@@ -1,18 +1,20 @@
 import './globals.css';
 import PwaRegister from '../components/PwaRegister';
 import AppShellClient from '../components/Layout/AppShellClient';
-import { Sora, JetBrains_Mono } from 'next/font/google';
+import { Inter, Inter_Tight } from 'next/font/google';
 
-const sora = Sora({
+const inter = Inter({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
-  variable: '--font-sora',
+  variable: '--font-inter',
 });
 
-const jetbrainsMono = JetBrains_Mono({
+// naslovi i velike brojke
+const interTight = Inter_Tight({
   subsets: ['latin', 'latin-ext'],
+  weight: ['500', '600', '700'],
   display: 'swap',
-  variable: '--font-mono',
+  variable: '--font-inter-tight',
 });
 
 export const metadata = {
@@ -22,12 +24,12 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: '#f4f7fb',
+  themeColor: '#f6f6f4',
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="bs" className={`${sora.variable} ${jetbrainsMono.variable}`}>
+    <html lang="bs" className={`${inter.variable} ${interTight.variable}`}>
       <body className="app-root-body">
         <PwaRegister />
         <AppShellClient>{children}</AppShellClient>

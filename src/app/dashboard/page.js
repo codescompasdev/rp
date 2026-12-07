@@ -3,33 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
-import {
-    ArrowDownToLine,
-    ArrowUpFromLine,
-    Boxes,
-    ClipboardList,
-    FileSpreadsheet,
-    HandCoins,
-    Printer,
-    RefreshCw,
-    Store,
-    Truck,
-    Wallet,
-} from 'lucide-react';
+import { FileSpreadsheet, Printer } from 'lucide-react';
 import api from '@/lib/api';
 import { getActiveCompanyId } from '@/lib/authStorage';
-import PageHeader from '@/components/UI/PageHeader';
 import Card from '@/components/UI/Card';
 import StatCard from '@/components/UI/StatCard';
 import Button from '@/components/UI/Button';
 import Alert from '@/components/UI/Alert';
 import Segmented from '@/components/UI/Segmented';
 import EmptyState from '@/components/UI/EmptyState';
-import ProgressBar from '@/components/UI/ProgressBar';
 import { Badge, StatusBadge } from '@/components/UI/Badge';
 import ColumnChart from '@/components/Charts/ColumnChart';
-import AreaChart from '@/components/Charts/AreaChart';
-import BarList from '@/components/Charts/BarList';
 import Legend from '@/components/Charts/Legend';
 import {
     addDaysYmd,
@@ -99,6 +83,7 @@ export default function DashboardPage() {
     const [error, setError] = useState('');
     const [locationName, setLocationName] = useState('');
     const [showFlowTable, setShowFlowTable] = useState(false);
+    const [materialView, setMaterialView] = useState('in');
 
     const load = useCallback(async (nextRange) => {
         setLoading(true);
@@ -150,12 +135,6 @@ export default function DashboardPage() {
         values: { inKg: row.inKg, outKg: row.outKg, posKg: row.posKg, retailKg: row.retailKg },
     })), [data, granularity]);
 
-    const posValueData = useMemo(() => (data?.series || []).map((row) => ({
-        key: row.key,
-        label: bucketLabel(row.key, granularity),
-        tooltipLabel: bucketTooltip(row.key, granularity),
-        value: row.posValue,
-    })), [data, granularity]);
 
     const summary = data?.summary || {};
     const previous = data?.previous || {};
@@ -209,6 +188,13 @@ export default function DashboardPage() {
 
     const isEmptyPeriod = data && !summary.inCount && !summary.outCount && !summary.posCount && !summary.retailCount;
 
+    const series = data?.series || [];
+    const locMaxIn = Math.max(1, ...(data?.byLocation || []).map((l) => Number(l.inKg || 0)), ...(data?.byLocation || []).map((l) => Number(l.outKg || 0)));
+    const locTotalIn = (data?.byLocation || []).reduce((sum, l) => sum + Number(l.inKg || 0), 0) || 1;
+    const matRows = (materialView === 'in' ? data?.topMaterialsIn : data?.topMaterialsOut) || [];
+    const matTotal = matRows.reduce((sum, r) => sum + Number(r.kg || 0), 0) || 1;
+    const MAT_SHADES = ['#0e1116', '#4a4f57', '#8a9099', '#b9bdc3', '#dcdcd7', '#ededea'];
+
     return (
         <div className="ui-page">
             <div className="print-only" style={{ marginBottom: 12 }}>
@@ -218,104 +204,30 @@ export default function DashboardPage() {
                 </div>
             </div>
 
-            <PageHeader
-                title="Pregled poslovanja"
-                subtitle={[locationName, rangeText].filter(Boolean).join(' · ') || 'Učitavanje...'}
-                actions={(
-                    <>
-                        <Button variant="secondary" icon={RefreshCw} onClick={() => load(range)} disabled={loading}>Osvježi</Button>
-                        <Button variant="secondary" icon={FileSpreadsheet} onClick={exportExcel} disabled={!data}>Excel</Button>
-                        <Button variant="primary" icon={Printer} onClick={() => window.print()} disabled={!data}>Štampaj</Button>
-                    </>
-                )}
-            />
-
-            <div className="ui-toolbar no-print">
-                <Segmented options={PRESETS} value={preset} onChange={applyPreset} ariaLabel="Period" />
-                <div className="row" style={{ gap: 6 }}>
-                    <input type="date" className="ui-input" style={{ width: 150 }} value={range.from} max={range.to} onChange={(e) => applyCustom('from', e.target.value)} aria-label="Od datuma" />
-                    <span className="muted">–</span>
-                    <input type="date" className="ui-input" style={{ width: 150 }} value={range.to} min={range.from} onChange={(e) => applyCustom('to', e.target.value)} aria-label="Do datuma" />
+            <div className="ui-page-header">
+                <div style={{ minWidth: 0 }}>
+                    <h1 className="ui-page-title">Pregled poslovanja</h1>
+                    <div className="ui-page-subtitle">{[locationName || 'Sve lokacije', rangeText].filter(Boolean).join(' · ') || 'Učitavanje...'}</div>
+                </div>
+                <div className="ui-page-actions no-print">
+                    <Segmented options={PRESETS} value={preset} onChange={applyPreset} ariaLabel="Period" />
+                    <div className="dash-dates">
+                        <input type="date" className="ui-input" value={range.from} max={range.to} onChange={(e) => applyCustom('from', e.target.value)} aria-label="Od datuma" />
+                        <input type="date" className="ui-input" value={range.to} min={range.from} onChange={(e) => applyCustom('to', e.target.value)} aria-label="Do datuma" />
+                    </div>
+                    <Button variant="secondary" icon={FileSpreadsheet} onClick={exportExcel} disabled={!data}>Izvezi</Button>
+                    <Button variant="secondary" icon={Printer} onClick={() => window.print()} disabled={!data} aria-label="Štampaj" title="Štampaj" />
                 </div>
             </div>
 
             {error && <Alert tone="danger">{error}</Alert>}
 
-            <div style={{ opacity: loading && data ? 0.55 : 1, transition: 'opacity .2s', display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ opacity: loading && data ? 0.55 : 1, transition: 'opacity .2s', display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div className="ui-kpi-grid kpi-4">
-                    <StatCard
-                        label="Ulaz preko vage"
-                        icon={ArrowDownToLine}
-                        value={fmtWeight(summary.inKg)}
-                        delta={data ? pctChange(summary.inKg, previous.inKg) : null}
-                        deltaLabel={prevText}
-                        hint={data ? `${fmtNum(summary.inCount)} vaganja` : ''}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Izlaz preko vage"
-                        icon={ArrowUpFromLine}
-                        tone="orange"
-                        value={fmtWeight(summary.outKg)}
-                        delta={data ? pctChange(summary.outKg, previous.outKg) : null}
-                        deltaLabel={prevText}
-                        hint={data ? `${fmtNum(summary.outCount)} vaganja` : ''}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Direktan otkup"
-                        icon={HandCoins}
-                        tone="aqua"
-                        value={fmtWeight(summary.posKg)}
-                        delta={data ? pctChange(summary.posKg, previous.posKg) : null}
-                        deltaLabel={prevText}
-                        hint={data ? `${fmtNum(summary.posCount)} kupovina` : ''}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Isplaćeno za otkup"
-                        icon={Wallet}
-                        tone="success"
-                        value={fmtMoney(summary.posValue, 0)}
-                        delta={data ? pctChange(summary.posValue, previous.posValue) : null}
-                        deltaLabel={prevText}
-                        upIsGood={false}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Prodaja na malo"
-                        icon={Store}
-                        tone="warning"
-                        value={fmtWeight(summary.retailKg)}
-                        delta={data ? pctChange(summary.retailKg, previous.retailKg) : null}
-                        deltaLabel={prevText}
-                        hint={data ? `${fmtNum(summary.retailCount)} prodaja` : ''}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Naplaćeno (mala prodaja)"
-                        icon={Wallet}
-                        tone="success"
-                        value={fmtMoney(summary.retailValue, 0)}
-                        delta={data ? pctChange(summary.retailValue, previous.retailValue) : null}
-                        deltaLabel={prevText}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Stanje skladišta"
-                        icon={Boxes}
-                        value={fmtWeight(stock.kg)}
-                        hint={data ? `vrijednost ${fmtMoney(stock.value, 0)} · ${fmtNum(stock.materials)} materijala` : ''}
-                        loading={loading && !data}
-                    />
-                    <StatCard
-                        label="Vozila u krugu"
-                        icon={Truck}
-                        tone={openTickets.length ? 'warning' : 'info'}
-                        value={fmtNum(openTickets.length)}
-                        hint={data ? `${fmtNum(waitingClose)} čeka zatvaranje` : ''}
-                        loading={loading && !data}
-                    />
+                    <StatCard label="Ulaz preko vage" value={fmtWeight(summary.inKg)} delta={data ? pctChange(summary.inKg, previous.inKg) : null} deltaLabel={prevText} hint={data ? `${fmtNum(summary.inCount)} vaganja` : ''} loading={loading && !data} trend={series.map((r) => r.inKg)} trendColor="var(--in)" />
+                    <StatCard label="Izlaz preko vage" value={fmtWeight(summary.outKg)} delta={data ? pctChange(summary.outKg, previous.outKg) : null} deltaLabel={prevText} hint={data ? `${fmtNum(summary.outCount)} vaganja` : ''} loading={loading && !data} trend={series.map((r) => r.outKg)} trendColor="var(--out)" />
+                    <StatCard label="Isplaćeno za otkup" value={fmtMoney(summary.posValue, 0)} delta={data ? pctChange(summary.posValue, previous.posValue) : null} deltaLabel={prevText} upIsGood={false} hint={data ? `${fmtNum(summary.posCount)} direktnih otkupa · ${fmtWeight(summary.posKg)}` : ''} loading={loading && !data} trend={series.map((r) => r.posValue)} trendColor="var(--success-ink)" />
+                    <StatCard label="Vrijednost zaliha" value={fmtMoney(stock.value, 0)} hint={data ? `${fmtWeight(stock.kg)} na stanju · ${fmtNum(openTickets.length)} vozila u krugu` : ''} loading={loading && !data} />
                 </div>
 
                 {data?.alerts?.length > 0 && (
@@ -338,10 +250,11 @@ export default function DashboardPage() {
                     <Alert tone="info">U odabranom periodu nema zatvorenih vaganja ni direktnog otkupa. Odaberi duži period.</Alert>
                 )}
 
-                <div className="grid-main-side">
+                <div className="dash-row">
                     <Card
+                        className="dash-span-8"
                         title="Tok robe"
-                        subtitle={`Zatvorena vaganja, direktan otkup i prodaja na malo po ${granularity === 'day' ? 'danima' : granularity === 'week' ? 'sedmicama' : 'mjesecima'} (kg)`}
+                        subtitle={`Zatvorena vaganja, otkup i prodaja na malo po ${granularity === 'day' ? 'danima' : granularity === 'week' ? 'sedmicama' : 'mjesecima'} (kg)`}
                         actions={(
                             <button type="button" className="ui-btn ghost sm no-print" onClick={() => setShowFlowTable((v) => !v)}>
                                 {showFlowTable ? 'Grafikon' : 'Tabela'}
@@ -351,14 +264,7 @@ export default function DashboardPage() {
                         <div className="stack" style={{ gap: 12 }}>
                             <Legend series={FLOW_SERIES} />
                             {!showFlowTable && (
-                                <ColumnChart
-                                    data={flowData}
-                                    series={FLOW_SERIES}
-                                    height={260}
-                                    formatValue={(v) => fmtKg(v)}
-                                    formatAxis={(v) => fmtCompact(v)}
-                                    ariaLabel="Tok robe kroz vrijeme"
-                                />
+                                <ColumnChart data={flowData} series={FLOW_SERIES} height={260} formatValue={(v) => fmtKg(v)} formatAxis={(v) => fmtCompact(v)} ariaLabel="Tok robe kroz vrijeme" />
                             )}
                             <div className={showFlowTable ? '' : 'print-only'} style={{ maxHeight: showFlowTable ? 320 : undefined, overflow: 'auto' }}>
                                 <table>
@@ -374,7 +280,7 @@ export default function DashboardPage() {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {(data?.series || []).filter((r) => r.inKg || r.outKg || r.posKg || r.retailKg).map((r) => (
+                                        {series.filter((r) => r.inKg || r.outKg || r.posKg || r.retailKg).map((r) => (
                                             <tr key={r.key}>
                                                 <td>{bucketTooltip(r.key, granularity)}</td>
                                                 <td className="num">{fmtNum(r.inKg)}</td>
@@ -392,138 +298,44 @@ export default function DashboardPage() {
                     </Card>
 
                     {data?.byLocation?.length > 0 ? (
-                        <Card title="Po lokacijama" subtitle="Isti period, sve lokacije">
-                            <div className="stack" style={{ gap: 14 }}>
+                        <Card className="dash-span-4" title="Po lokacijama" subtitle="Ulaz i izlaz u periodu">
+                            <div className="stack" style={{ gap: 18 }}>
                                 {data.byLocation.map((loc) => (
-                                    <div key={loc.id} style={{ display: 'grid', gap: 6 }}>
-                                        <div className="row-between">
-                                            <b style={{ fontSize: 13 }}>{loc.code} · {loc.name}</b>
-                                            <span className="muted" style={{ fontSize: 12 }}>{fmtNum(loc.inCount + loc.outCount + loc.posCount + (loc.retailCount || 0))} transakcija</span>
+                                    <div key={loc.id}>
+                                        <div className="row-between" style={{ alignItems: 'baseline' }}>
+                                            <b>{loc.name}</b>
+                                            <span className="muted" style={{ fontSize: 12.5 }}>{fmtNum((Number(loc.inKg || 0) / locTotalIn) * 100)}% ukupnog ulaza</span>
                                         </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8, fontSize: 12 }}>
-                                            <div><div className="muted">Ulaz</div><b>{fmtWeight(loc.inKg)}</b></div>
-                                            <div><div className="muted">Izlaz</div><b>{fmtWeight(loc.outKg)}</b></div>
-                                            <div><div className="muted">Otkup</div><b>{fmtWeight(loc.posKg)}</b></div>
-                                            <div><div className="muted">Mala prod.</div><b>{fmtWeight(loc.retailKg)}</b></div>
-                                        </div>
+                                        <div className="dash-loc-bar"><i style={{ width: `${(Number(loc.inKg || 0) / locMaxIn) * 100}%`, background: 'var(--in)' }} /><span>{fmtWeight(loc.inKg)}</span></div>
+                                        <div className="dash-loc-bar"><i style={{ width: `${(Number(loc.outKg || 0) / locMaxIn) * 100}%`, background: 'var(--out)' }} /><span>{fmtWeight(loc.outKg)}</span></div>
                                     </div>
                                 ))}
+                                <div className="row-between dash-loc-foot"><span className="muted">Vozila trenutno u krugu</span><b>{fmtNum(openTickets.length)}</b></div>
                             </div>
                         </Card>
                     ) : (
-                        <Card title="Top dobavljači" subtitle="Ulaz preko vage i otkup (kg)">
-                            <BarList
-                                items={(data?.topSuppliers || []).map((r) => ({ key: r.key, label: r.label, value: r.kg }))}
-                                formatValue={(v) => fmtWeight(v)}
-                                emptyText="Nema ulaza od dobavljača u periodu."
-                            />
+                        <Card className="dash-span-4" title="Vozila u krugu" subtitle={`${fmtNum(waitingClose)} čeka zatvaranje`} actions={<Link href="/gate" className="ui-btn ghost sm no-print">Vaganje</Link>}>
+                            {openTickets.length === 0 ? <div className="muted">Nema otvorenih vaganja.</div> : (
+                                <div className="stack" style={{ gap: 10 }}>
+                                    {openTickets.slice(0, 6).map((t) => (
+                                        <div key={t.id} className="row-between">
+                                            <span><b className="num" style={{ textAlign: 'left' }}>{t.plate || t.code}</b> <span className="muted">· {t.partner}</span></span>
+                                            <StatusBadge status={t.status} />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </Card>
                     )}
-                </div>
 
-                <div className="grid-2">
-                    <Card title="Isplaćeno za direktan otkup" subtitle="KM po periodu">
-                        <AreaChart
-                            data={posValueData}
-                            color="var(--series-3)"
-                            height={220}
-                            seriesLabel="Isplaćeno"
-                            formatValue={(v) => fmtMoney(v)}
-                            formatAxis={(v) => fmtCompact(v)}
-                            ariaLabel="Isplaćeno za direktan otkup"
-                        />
-                    </Card>
-                    <Card title="Najviše primljeno" subtitle="Materijali — ulaz preko vage i otkup (kg)">
-                        <BarList
-                            items={(data?.topMaterialsIn || []).map((r) => ({ key: r.key, label: r.label, value: r.kg, sub: `${fmtNum(r.count)}×` }))}
-                            formatValue={(v) => fmtWeight(v)}
-                            emptyText="Nema ulaza u periodu."
-                        />
-                    </Card>
-                </div>
-
-                <div className="grid-2">
-                    <Card
-                        title="Aktivne narudžbe"
-                        subtitle="Ispunjenost plana"
-                        icon={ClipboardList}
-                        actions={<Link href="/sourcing/contracts" className="ui-btn ghost sm no-print">Sve narudžbe</Link>}
-                    >
-                        {(data?.orders || []).length === 0 ? (
-                            <EmptyState title="Nema aktivnih narudžbi" />
-                        ) : (
-                            <div className="stack" style={{ gap: 16 }}>
-                                {data.orders.slice(0, 6).map((order) => (
-                                    <ProgressBar
-                                        key={order.id}
-                                        label={(
-                                            <span className="row" style={{ gap: 8 }}>
-                                                {order.code}
-                                                <Badge tone={order.direction === 'SELL' ? 'orange' : 'info'}>{order.direction === 'SELL' ? 'Prodaja' : 'Nabavka'}</Badge>
-                                                <span className="muted" style={{ fontWeight: 400 }}>{order.partner}</span>
-                                            </span>
-                                        )}
-                                        valueText={order.plannedKg > 0 ? `${Math.round((order.doneKg / order.plannedKg) * 100)}%` : ''}
-                                        value={order.doneKg}
-                                        max={order.plannedKg}
-                                        tolerancePct={order.tolerance}
-                                        footLeft={`${fmtTons(order.doneKg)} / ${fmtTons(order.plannedKg)}`}
-                                        footRight={`preostalo ${fmtTons(order.remainingKg)}`}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </Card>
-                    <Card title="Stanje skladišta" subtitle="Materijali sa najviše stanja (kg)" icon={Boxes}>
-                        <BarList
-                            items={(data?.topStock || []).map((r) => ({ key: r.key, label: r.label, value: r.kg, sub: fmtMoney(r.value, 0) }))}
-                            formatValue={(v) => fmtWeight(v)}
-                            emptyText="Skladište je prazno."
-                        />
-                    </Card>
-                </div>
-
-                <div className="grid-main-side">
-                    <Card
-                        title="Vozila u krugu"
-                        subtitle="Otvorena vaganja (bez obzira na period)"
-                        icon={Truck}
-                        flush
-                        actions={<Link href="/gate" className="ui-btn ghost sm no-print">Vaganje</Link>}
-                    >
-                        {openTickets.length === 0 ? (
-                            <EmptyState title="Nema otvorenih vaganja" />
-                        ) : (
-                            <div className="ui-table-wrap" style={{ maxHeight: 360 }}>
+                    <Card className="dash-span-4" title="Top dobavljači" actions={<Link href="/sourcing/suppliers" className="ui-btn ghost sm no-print">Svi</Link>} flush>
+                        {(data?.topSuppliers || []).length === 0 ? <div className="muted" style={{ padding: '0 22px 20px' }}>Nema ulaza od dobavljača u periodu.</div> : (
+                            <div className="ui-table-wrap">
                                 <table>
-                                    <thead>
-                                        <tr>
-                                            <th>Vaganje</th>
-                                            <th>Tip</th>
-                                            <th>Komitent</th>
-                                            <th>Materijal</th>
-                                            <th>Status</th>
-                                            <th className="num">Otvoreno</th>
-                                        </tr>
-                                    </thead>
+                                    <thead><tr><th>Dobavljač</th><th className="num">Isporučeno</th></tr></thead>
                                     <tbody>
-                                        {openTickets.map((t) => (
-                                            <tr key={t.id}>
-                                                <td>
-                                                    <div style={{ fontWeight: 600 }}>{t.plate || '-'}</div>
-                                                    <Link href={`/gate/${t.id}`} className="font-code" style={{ fontSize: 11, color: 'var(--primary-ink)' }}>{t.code}</Link>
-                                                </td>
-                                                <td><Badge tone={t.type === 'OUT' ? 'orange' : t.type === 'AUTO' ? 'neutral' : 'info'}>{t.type === 'OUT' ? 'Izlaz' : t.type === 'AUTO' ? 'Auto' : 'Ulaz'}</Badge></td>
-                                                <td>{t.partner}</td>
-                                                <td>{t.material}</td>
-                                                <td><StatusBadge status={t.status} /></td>
-                                                <td className="num">
-                                                    <div>{fmtDateTime(t.date)}</div>
-                                                    <div style={{ fontSize: 11, color: t.ageHours >= 12 ? 'var(--warning-ink)' : 'var(--text-3)' }}>
-                                                        {t.ageHours >= 48 ? `${fmtNum(t.ageHours / 24, 0)} dana` : `${fmtNum(t.ageHours, 0)} h`}
-                                                    </div>
-                                                </td>
-                                            </tr>
+                                        {data.topSuppliers.slice(0, 6).map((r, i) => (
+                                            <tr key={r.key}><td><span className="muted num" style={{ display: 'inline-block', width: 18, textAlign: 'left' }}>{i + 1}</span><span style={{ fontWeight: 500 }}>{r.label}</span></td><td className="num" style={{ fontWeight: 500 }}>{fmtWeight(r.kg)}</td></tr>
                                         ))}
                                     </tbody>
                                 </table>
@@ -531,40 +343,48 @@ export default function DashboardPage() {
                         )}
                     </Card>
 
-                    <div className="stack">
-                        <Card
-                            title="Najave prijema"
-                            subtitle={data ? `${fmtNum(data.announcements?.pending)} na čekanju · ${fmtNum(data.announcements?.overdue)} u kašnjenju` : ''}
-                            actions={<Link href="/gate/announcements" className="ui-btn ghost sm no-print">Sve</Link>}
-                        >
-                            {(data?.announcements?.upcoming || []).length === 0 ? (
-                                <div className="muted" style={{ fontSize: 12.5 }}>Nema nadolazećih najava.</div>
-                            ) : (
+                    <Card
+                        className="dash-span-4"
+                        title={materialView === 'in' ? 'Najviše primljeno' : 'Najviše izdano'}
+                        actions={<Segmented options={[{ value: 'in', label: 'Ulaz' }, { value: 'out', label: 'Izlaz' }]} value={materialView} onChange={setMaterialView} ariaLabel="Materijali" />}
+                    >
+                        {matRows.length === 0 ? <div className="muted">Nema kretanja u periodu.</div> : (
+                            <div className="stack" style={{ gap: 14 }}>
+                                <div className="dash-share">
+                                    {matRows.slice(0, 6).map((r, i) => <i key={r.key} style={{ width: `${(Number(r.kg || 0) / matTotal) * 100}%`, background: MAT_SHADES[i] }} />)}
+                                </div>
                                 <div className="stack" style={{ gap: 10 }}>
-                                    {data.announcements.upcoming.map((a) => (
-                                        <div key={a.id} className="row-between" style={{ alignItems: 'flex-start' }}>
-                                            <div style={{ minWidth: 0 }}>
-                                                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{a.supplier}</div>
-                                                <div className="muted" style={{ fontSize: 11.5 }}>{a.code} · {a.material}</div>
-                                            </div>
-                                            <div style={{ textAlign: 'right', fontSize: 12 }}>
-                                                <div style={{ fontWeight: 600 }}>{fmtKg(a.expectedKg)}</div>
-                                                <div className="muted">{fmtDate(a.expectedDate)}</div>
-                                            </div>
+                                    {matRows.slice(0, 6).map((r, i) => (
+                                        <div key={r.key} className="dash-mat-row">
+                                            <span className="dash-swatch" style={{ background: MAT_SHADES[i] }} />
+                                            <span className="dash-mat-name">{String(r.label || '').split(' · ').pop()}</span>
+                                            <b className="num">{fmtWeight(r.kg)}</b>
+                                            <span className="muted num" style={{ width: 40 }}>{fmtNum((Number(r.kg || 0) / matTotal) * 100)}%</span>
                                         </div>
                                     ))}
                                 </div>
-                            )}
-                        </Card>
-                        <Card title="Najviše izdano" subtitle="Materijali — izlaz preko vage i prodaja na malo (kg)">
-                            <BarList
-                                items={(data?.topMaterialsOut || []).map((r) => ({ key: r.key, label: r.label, value: r.kg }))}
-                                color="var(--series-2)"
-                                formatValue={(v) => fmtWeight(v)}
-                                emptyText="Nema izlaza u periodu."
-                            />
-                        </Card>
-                    </div>
+                            </div>
+                        )}
+                    </Card>
+
+                    <Card className="dash-span-4" title="Aktivne narudžbe" actions={<Link href="/sourcing/contracts" className="ui-btn ghost sm no-print">Sve</Link>}>
+                        {(data?.orders || []).length === 0 ? <div className="muted">Nema aktivnih narudžbi.</div> : (
+                            <div className="stack" style={{ gap: 16 }}>
+                                {data.orders.slice(0, 5).map((order) => {
+                                    const pct = order.plannedKg > 0 ? Math.min(100, Math.round((order.doneKg / order.plannedKg) * 100)) : 0;
+                                    return (
+                                        <div key={order.id}>
+                                            <div className="row-between" style={{ fontSize: 13.5, gap: 8 }}>
+                                                <span style={{ minWidth: 0 }}><b>{order.code}</b> <span className="muted">· {order.partner}</span></span>
+                                                <b className="num">{pct}%</b>
+                                            </div>
+                                            <div className="dash-progress"><i style={{ width: `${pct}%`, background: order.direction === 'SELL' ? 'var(--out)' : 'var(--in)' }} /></div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </Card>
                 </div>
 
                 <Card title="Zadnje transakcije" subtitle="Zatvorena vaganja, otkup i prodaja na malo u periodu" flush>
@@ -588,7 +408,7 @@ export default function DashboardPage() {
                                     {data.recentTickets.map((t) => (
                                         <tr key={t.id}>
                                             <td>{fmtDateTime(t.date)}</td>
-                                            <td className="font-code" style={{ fontSize: 12 }}><Link href={`/gate/${t.id}`} style={{ color: 'var(--primary-ink)' }}>{t.code}</Link></td>
+                                            <td className="font-code" style={{ fontSize: 13 }}><Link href={`/gate/${t.id}`} style={{ color: 'var(--primary)' }}>{t.code}</Link></td>
                                             <td>
                                                 <Badge tone={t.type === 'OUT' || t.type === 'POS_OUT' ? 'orange' : t.type === 'POS' ? 'success' : 'info'}>
                                                     {t.type === 'OUT' ? 'Izlaz' : t.type === 'AUTO' ? 'Auto' : t.type === 'POS' ? 'Otkup' : t.type === 'POS_OUT' ? 'Mala prodaja' : 'Ulaz'}
@@ -606,10 +426,31 @@ export default function DashboardPage() {
                     )}
                 </Card>
 
-                <div className="muted" style={{ fontSize: 11.5 }}>
-                    Iznosi u KM postoje samo za direktan otkup — vaganja ulaz/izlaz nemaju unesenu cijenu. Vrijednost skladišta = stanje × prosječna nabavna cijena.
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                    Iznosi u KM postoje samo za direktan otkup i prodaju na malo — vaganja ulaz/izlaz nemaju unesenu cijenu. Vrijednost zaliha = stanje × prosječna nabavna cijena.
                 </div>
             </div>
+
+            <style>{`
+                .dash-dates { display: flex; gap: 6px; }
+                .dash-dates .ui-input { width: 140px; height: 38px; font-size: 13px; }
+                .dash-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+                .dash-span-8 { grid-column: span 8; }
+                .dash-span-4 { grid-column: span 4; }
+                .dash-loc-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+                .dash-loc-bar i { display: block; height: 8px; border-radius: 999px; min-width: 2px; }
+                .dash-loc-bar span { margin-left: auto; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+                .dash-loc-foot { padding-top: 14px; border-top: 1px solid var(--border-soft); font-size: 13px; }
+                .dash-share { display: flex; height: 10px; border-radius: 999px; overflow: hidden; gap: 2px; }
+                .dash-share i { display: block; height: 100%; }
+                .dash-mat-row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+                .dash-swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+                .dash-mat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .dash-progress { height: 6px; border-radius: 999px; background: var(--border-soft); margin-top: 8px; overflow: hidden; }
+                .dash-progress i { display: block; height: 100%; border-radius: 999px; }
+                @media (max-width: 1200px) { .dash-span-8, .dash-span-4 { grid-column: span 12; } }
+                @media (max-width: 720px) { .dash-dates { width: 100%; } .dash-dates .ui-input { flex: 1; width: auto; } }
+            `}</style>
         </div>
     );
 }

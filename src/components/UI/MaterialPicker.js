@@ -230,8 +230,8 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
                     transition: background .12s;
                 }
                 .mp-row:last-child { border-bottom: 0; }
-                .mp-row:hover, .mp-row[data-first="true"] { background: var(--primary-50); }
-                .mp-row:active { background: var(--primary-100); }
+                .mp-row:hover, .mp-row[data-first="true"] { background: var(--surface-hover); }
+                .mp-row:active { background: var(--surface-3); }
                 .mp-row:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
                 .mp-name { display: flex; flex-direction: column; min-width: 0; }
                 .mp-name b { font-size: 14.5px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
