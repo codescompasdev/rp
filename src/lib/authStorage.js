@@ -27,7 +27,9 @@ export function saveAuthSession({ accessToken, refreshToken, user }) {
     }
     if (user) {
         localStorage.setItem(USER_KEY, JSON.stringify(user));
-        const nextActiveCompanyId = user.activeCompanyId || user.companyId || '';
+        // osvježavanje tokena (svakih 15 min) je brisalo lokaciju koju je admin izabrao u zaglavlju
+        const adminChoice = String(user.role || '').toLowerCase() === 'admin' ? localStorage.getItem(ACTIVE_COMPANY_KEY) : '';
+        const nextActiveCompanyId = adminChoice || user.activeCompanyId || user.companyId || '';
         if (nextActiveCompanyId) {
             localStorage.setItem(ACTIVE_COMPANY_KEY, nextActiveCompanyId);
         } else {

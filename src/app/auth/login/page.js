@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Boxes, ClipboardList, Delete, KeyRound, Lock, Mail, Scale } from 'lucide-react';
+import { ArrowRight, Boxes, ClipboardList, Delete, KeyRound, Lock, Mail, MapPin, Scale } from 'lucide-react';
 import api from '@/lib/api';
-import { saveAuthSession } from '@/lib/authStorage';
+import { getActiveCompanyId, saveAuthSession, setActiveCompanyId } from '@/lib/authStorage';
 import { revealIn, shake } from '@/lib/motion';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
@@ -22,6 +22,7 @@ export default function LoginPage() {
     const [formData, setFormData] = useState({ email: '', password: '' });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [locations, setLocations] = useState([]);
     const cardRef = useRef(null);
     const dotsRef = useRef(null);
 
@@ -29,8 +30,22 @@ export default function LoginPage() {
         revealIn(cardRef.current?.children);
     }, [mode]);
 
-    const finish = (data) => {
+    const finish = async (data) => {
         saveAuthSession(data);
+        // vlasnik/admin odmah bira lokaciju na kojoj radi (radnici su uvijek na svojoj)
+        if (String(data?.user?.role || '').toLowerCase() === 'admin') {
+            const rows = await api.get('/locations').then((res) => res?.data?.data || []).catch(() => []);
+            if (rows.length > 1) {
+                setLocations(rows);
+                setMode('location');
+                return;
+            }
+        }
+        router.push('/');
+    };
+
+    const chooseLocation = (id) => {
+        setActiveCompanyId(id);
         router.push('/');
     };
 
@@ -45,7 +60,7 @@ export default function LoginPage() {
         setError('');
         try {
             const res = await api.post('/auth/pin-login', { pin: value });
-            finish(res.data);
+            await finish(res.data);
         } catch (err) {
             setError(err.response?.data?.error || 'Prijava nije uspjela. Pokušaj ponovo.');
             setPin('');
@@ -81,7 +96,7 @@ export default function LoginPage() {
         setError('');
         try {
             const res = await api.post('/auth/login', formData);
-            finish(res.data);
+            await finish(res.data);
         } catch (err) {
             setError(err.response?.data?.error || 'Neuspješna prijava. Provjerite podatke.');
         } finally {
@@ -112,7 +127,26 @@ export default function LoginPage() {
 
             <main className={styles.formPanel}>
                 <div className={styles.authCard} ref={cardRef}>
-                    {mode === 'pin' ? (
+                    {mode === 'location' ? (
+                        <>
+                            <h1 className={styles.title}>Odaberi lokaciju</h1>
+                            <p className={styles.subtitle}>Na kojoj lokaciji radiš? Kasnije je možeš promijeniti gore u zaglavlju.</p>
+                            <div className="stack" style={{ gap: 10 }}>
+                                {locations.map((location) => (
+                                    <Button
+                                        key={location.id}
+                                        size="lg"
+                                        block
+                                        variant={location.id === getActiveCompanyId() ? 'primary' : 'secondary'}
+                                        icon={MapPin}
+                                        onClick={() => chooseLocation(location.id)}
+                                    >
+                                        {location.code ? `${location.code} · ${location.name}` : location.name}
+                                    </Button>
+                                ))}
+                            </div>
+                        </>
+                    ) : mode === 'pin' ? (
                         <>
                             <h1 className={styles.title}>Prijava</h1>
                             <p className={styles.subtitle}>Ukucaj svoj PIN.</p>
