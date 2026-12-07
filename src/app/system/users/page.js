@@ -17,6 +17,7 @@ import { getAuthUser } from '@/lib/authStorage';
 import { fmtNum } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
 import { NAV_GROUPS } from '@/components/Layout/navConfig';
+import Select from '@/components/UI/Select';
 
 // ekrani koje backend pušta samo adminu (ostalo prati uloge iz navigacije)
 const ADMIN_ONLY_PATHS = new Set(['/system/users', '/system/logs']);
@@ -330,21 +331,21 @@ export default function SystemUsersPage() {
                             )}
                         </Field>
                         <Field label="Uloga" hint={ROLE_META[form.role]?.hint}>
-                            <select className="ui-input" value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>
+                            <Select className="ui-input" value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>
                                 <option value="operator">Operator</option>
                                 <option value="manager">Manager</option>
                                 <option value="admin">Admin</option>
-                            </select>
+                            </Select>
                         </Field>
                         {form.role !== 'admin' ? (
                             <Field label="Lokacija" required>
-                                <select className="ui-input" value={form.companyId} onChange={(e) => setForm((prev) => ({ ...prev, companyId: e.target.value }))} required>
+                                <Select className="ui-input" value={form.companyId} onChange={(e) => setForm((prev) => ({ ...prev, companyId: e.target.value }))} required>
                                     {locations.map((location) => (
                                         <option key={location.id} value={location.id}>
                                             {location.code ? `${location.code} · ${location.name}` : location.name}
                                         </option>
                                     ))}
-                                </select>
+                                </Select>
                             </Field>
                         ) : (
                             <Field label="Lokacija"><div className="ui-input" style={{ display: 'flex', alignItems: 'center', background: 'var(--surface-2)' }}>Sve lokacije</div></Field>

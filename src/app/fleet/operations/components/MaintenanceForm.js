@@ -4,6 +4,7 @@ import { useState } from 'react';
 import api from '@/lib/api';
 import Button from '@/components/UI/Button';
 import Input from '@/components/UI/Input';
+import Select from '@/components/UI/Select';
 
 export default function MaintenanceForm({ vehicles, onSuccess }) {
     const [formData, setFormData] = useState({ vehicleId: '', description: '', cost: '', date: '' });
@@ -39,7 +40,7 @@ export default function MaintenanceForm({ vehicles, onSuccess }) {
 
             <div>
                 <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.9rem' }}>Vozilo</label>
-                <select
+                <Select
                     value={formData.vehicleId}
                     onChange={e => setFormData({ ...formData, vehicleId: e.target.value })}
                     style={{ width: '100%', padding: '0.75rem', borderRadius: '4px', border: '1px solid #ccc' }}
@@ -47,7 +48,7 @@ export default function MaintenanceForm({ vehicles, onSuccess }) {
                 >
                     <option value="">Odaberi Vozilo</option>
                     {vehicles.map(v => <option key={v._id || v.id} value={v._id || v.id}>{v.plateNumber} - {v.make}</option>)}
-                </select>
+                </Select>
             </div>
 
             <Input label="Opis Kvara/Servisa" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} required />

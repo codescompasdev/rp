@@ -18,6 +18,7 @@ import {
 } from '@/lib/scaleConfig';
 import { getCurrentRole } from '@/lib/userRole';
 import api from '@/lib/api';
+import Select from '@/components/UI/Select';
 
 export default function GateConfigurePage() {
     const [role, setRole] = useState('worker');
@@ -112,16 +113,16 @@ export default function GateConfigurePage() {
                                 <input className="ui-input" value={form.scaleName} onChange={(e) => updateField('scaleName', e.target.value)} required />
                             </Field>
                             <Field label="Način rada" hint={form.mode === 'manual' ? 'Masa se kuca ručno.' : 'Masa se čita sa uređaja.'}>
-                                <select className="ui-input" value={form.mode} onChange={(e) => updateField('mode', e.target.value)}>
+                                <Select className="ui-input" value={form.mode} onChange={(e) => updateField('mode', e.target.value)}>
                                     <option value="manual">Ručno (kucanje)</option>
                                     <option value="signal">Signal uređaja</option>
-                                </select>
+                                </Select>
                             </Field>
                             <Field label="Jedinica prikaza">
-                                <select className="ui-input" value={form.unit} onChange={(e) => updateField('unit', e.target.value)}>
+                                <Select className="ui-input" value={form.unit} onChange={(e) => updateField('unit', e.target.value)}>
                                     <option value="KG">KG</option>
                                     <option value="T">T</option>
-                                </select>
+                                </Select>
                             </Field>
                             <Field label="Decimala">
                                 <input type="number" min={0} max={4} className="ui-input font-mono" value={form.decimals} onChange={(e) => updateField('decimals', Number(e.target.value))} />
@@ -139,11 +140,11 @@ export default function GateConfigurePage() {
                     <Card title="Veza sa uređajem" icon={Cable}>
                         <div className="ui-form-grid">
                             <Field label="Izvor signala" span="all">
-                                <select className="ui-input" value={form.signalSource} onChange={(e) => updateField('signalSource', e.target.value)}>
+                                <Select className="ui-input" value={form.signalSource} onChange={(e) => updateField('signalSource', e.target.value)}>
                                     <option value="RS232">RS232 (serijski port)</option>
                                     <option value="TCP/IP">TCP/IP (mreža)</option>
                                     <option value="USB">USB</option>
-                                </select>
+                                </Select>
                             </Field>
                             {form.signalSource === 'TCP/IP' && (
                                 <>

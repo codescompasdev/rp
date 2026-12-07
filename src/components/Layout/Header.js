@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, ChevronDown, Download, LogOut, MapPin, Menu, Search, X } from 'lucide-react';
+import { Bell, Download, Home, LogOut, MapPin, Menu, Search, Settings2, X } from 'lucide-react';
 import { getCurrentRole, getRoleLabel, setRoleOverride } from '@/lib/userRole';
 import api from '@/lib/api';
 import { clearAuthSession, getActiveCompanyId, getAuthUser, setActiveCompanyId } from '@/lib/authStorage';
@@ -14,8 +14,11 @@ import {
     markAllNotificationsRead,
     markNotificationRead
 } from '@/lib/notifications';
-import { findActiveNav, visibleNavGroups } from './navConfig';
+import { findActivePath, visibleNavGroups } from './navConfig';
+import { useNavModules } from './useNavModules';
 import CommandPalette from './CommandPalette';
+import PageTile from './PageTile';
+import Select from '@/components/UI/Select';
 
 function mergeNotifications(primary, secondary) {
     const map = new Map();
@@ -48,9 +51,8 @@ const Header = () => {
     const pathname = usePathname();
     const [showAlerts, setShowAlerts] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
-    // otvoren meni modula (id) ili cijeli meni na telefonu ('all')
-    const [navOpen, setNavOpen] = useState(null);
-    const navRef = useRef(null);
+    // meni sa svim stranicama na telefonu (na računaru je bočni meni)
+    const [navOpen, setNavOpen] = useState(false);
     const [role, setRole] = useState('worker');
     const [installPrompt, setInstallPrompt] = useState(null);
     const [locations, setLocations] = useState([]);
@@ -66,33 +68,16 @@ const Header = () => {
     const popoverRef = useRef(null);
     const isAdminUser = String(authUser?.role || '').toLowerCase() === 'admin';
     const isOwnerRole = role === 'owner';
-    const active = findActiveNav(pathname);
-    // modul kako ga vidi ova uloga (radnik ne vidi kartice samo za vlasnika)
-    const module = active ? (visibleNavGroups(role).find((group) => group.id === active.group.id) || active.group) : null;
-    const groups = visibleNavGroups(role);
+    const activePath = findActivePath(pathname);
+    const groups = visibleNavGroups(role, useNavModules());
 
-    useEffect(() => { setNavOpen(null); }, [pathname]);
+    useEffect(() => { setNavOpen(false); }, [pathname]);
     useEffect(() => {
         if (!navOpen) return undefined;
-        const onDown = (event) => { if (navRef.current && !navRef.current.contains(event.target)) setNavOpen(null); };
-        const onKey = (event) => { if (event.key === 'Escape') setNavOpen(null); };
-        window.addEventListener('mousedown', onDown);
+        const onKey = (event) => { if (event.key === 'Escape') setNavOpen(false); };
         window.addEventListener('keydown', onKey);
-        return () => {
-            window.removeEventListener('mousedown', onDown);
-            window.removeEventListener('keydown', onKey);
-        };
+        return () => window.removeEventListener('keydown', onKey);
     }, [navOpen]);
-
-    const pageLink = (item, group) => {
-        const Icon = item.icon;
-        return (
-            <Link key={item.path} href={item.path} className="hd-page" aria-current={active?.item.path === item.path ? 'page' : undefined}>
-                <span className="app-icon" style={{ width: 34, height: 34, borderRadius: 10, background: group.bg, color: group.fg }} aria-hidden="true"><Icon size={17} strokeWidth={1.9} /></span>
-                <span className="hd-page-text"><b>{item.name}</b>{item.desc && <small>{item.desc}</small>}</span>
-            </Link>
-        );
-    };
 
     useEffect(() => {
         setRole(getCurrentRole());
@@ -374,46 +359,17 @@ const Header = () => {
     const userName = authUser?.name || authUser?.email || 'Korisnik';
 
     return (
-        <div ref={navRef} className="hd-wrap">
+        <>
         <header className="app-header">
             <Link href="/" className="hd-brand" aria-label="Milkus — početna" aria-current={pathname === '/' ? 'page' : undefined}>
                 <span className="hd-brand-mark" aria-hidden="true">M</span>
                 <span className="hd-brand-name">Milkus</span>
             </Link>
 
-            <button type="button" className="hd-menu-btn" aria-expanded={navOpen === 'all'} onClick={() => setNavOpen((open) => (open === 'all' ? null : 'all'))}>
-                {navOpen === 'all' ? <X size={17} /> : <Menu size={17} />}
+            <button type="button" className="hd-menu-btn" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)}>
+                {navOpen ? <X size={17} /> : <Menu size={17} />}
                 <span>Meni</span>
             </button>
-
-            <nav className="hd-modules" aria-label="Moduli">
-                {groups.map((group) => {
-                    const Icon = group.icon;
-                    const open = navOpen === group.id;
-                    return (
-                        <div key={group.id} className="hd-mod-wrap">
-                            <button
-                                type="button"
-                                className="hd-mod"
-                                aria-expanded={open}
-                                aria-haspopup="true"
-                                data-active={module?.id === group.id}
-                                onClick={() => setNavOpen((current) => (current === group.id ? null : group.id))}
-                            >
-                                <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-                                {group.short || group.title}
-                                <ChevronDown size={14} className="hd-mod-chevron" aria-hidden="true" />
-                            </button>
-                            {open && (
-                                <div className="hd-drop" role="menu" aria-label={group.title}>
-                                    <div className="hd-drop-title">{group.title}</div>
-                                    {group.items.map((item) => pageLink(item, group))}
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
-            </nav>
 
             <div className="hd-spacer" />
 
@@ -441,18 +397,19 @@ const Header = () => {
                 )}
 
                 {isAdminUser && isOwnerRole ? (
-                    <select
+                    <Select
                         className="hd-select"
                         value={selectedLocation}
                         onChange={handleLocationChange}
                         aria-label="Lokacija"
+                        icon={MapPin}
                     >
                         {(locations.length ? locations : [{ id: '', code: 'N/A', name: 'Nema lokacija' }]).map((location) => (
                             <option key={location.id || location.code} value={location.id}>
                                 {location.name}
                             </option>
                         ))}
-                    </select>
+                    </Select>
                 ) : (
                     <span className="hd-chip hd-hide-mobile" title="Lokacija">
                         {currentLocation ? <span className="hd-live-dot" aria-hidden="true" /> : <MapPin size={14} />}
@@ -461,10 +418,10 @@ const Header = () => {
                 )}
 
                 {isAdminUser ? (
-                    <select className="hd-select hd-role" value={role} onChange={handleRoleChange} aria-label="Uloga">
-                        <option value="owner">Uloga: Vlasnik</option>
-                        <option value="worker">Uloga: Radnik</option>
-                    </select>
+                    <Select className="hd-select hd-role" value={role} onChange={handleRoleChange} aria-label="Uloga">
+                        <option value="owner">Vlasnik</option>
+                        <option value="worker">Radnik</option>
+                    </Select>
                 ) : null}
 
                 {installPrompt && (
@@ -551,34 +508,21 @@ const Header = () => {
             </div>
         </header>
 
-        {module && (
-            <nav className="hd-subnav" aria-label={`${module.title} — stranice`}>
-                <span className="hd-subnav-title">
-                    <span className="app-icon" style={{ width: 24, height: 24, borderRadius: 7, background: module.bg, color: module.fg }} aria-hidden="true">
-                        <module.icon size={14} strokeWidth={2} />
-                    </span>
-                    {module.title}
-                </span>
-                {module.items.map((item) => (
-                    <Link key={item.path} href={item.path} className="hd-subtab" aria-current={active.item.path === item.path ? 'page' : undefined}>
-                        {item.name}
-                    </Link>
-                ))}
-            </nav>
-        )}
-
-        {navOpen === 'all' && (
-            <div className="hd-sheet" role="dialog" aria-label="Sve stranice">
-                {groups.map((group) => (
-                    <section key={group.id} className="hd-sheet-group">
-                        <div className="hd-drop-title">{group.title}</div>
-                        {group.items.map((item) => pageLink(item, group))}
-                    </section>
-                ))}
+        {navOpen && (
+            <div className="mm" role="dialog" aria-label="Sve stranice">
+                <div className="pt-grid compact">
+                    <PageTile item={{ path: '/', name: 'Početna', icon: Home }} group={{ bg: 'var(--ink)', fg: '#fff' }} tag="00 · Start" compact current={pathname === '/'} />
+                    {groups.flatMap((group, i) => group.items.map((item) => (
+                        <PageTile key={item.path} item={item} group={group} tag={`${String(i + 1).padStart(2, '0')} · ${group.title}`} compact current={activePath === item.path} />
+                    )))}
+                    {isOwnerRole && (
+                        <PageTile item={{ path: '/system/modules', name: 'Uredi module', icon: Settings2 }} group={{ bg: 'var(--surface-3)', fg: 'var(--text-2)' }} tag="Postavke" compact current={activePath === '/system/modules'} />
+                    )}
+                </div>
             </div>
         )}
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={role} />
-        </div>
+        </>
     );
 };
 

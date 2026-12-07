@@ -17,6 +17,7 @@ import { Badge } from '@/components/UI/Badge';
 import BarList from '@/components/Charts/BarList';
 import Legend from '@/components/Charts/Legend';
 import { addDaysYmd, fmtCompact, fmtDate, fmtDateTime, fmtDayShort, fmtKg, fmtNum, fmtWeight, localYmd } from '@/lib/format';
+import Select from '@/components/UI/Select';
 
 const FLOW_SERIES = [
     { key: 'inKg', label: 'Ulaz', color: 'var(--series-1)' },
@@ -400,10 +401,10 @@ export default function ReportsPage() {
                     <>
                         <Button variant="secondary" icon={FileSpreadsheet} onClick={exportExcel} disabled={loading}>Excel tabela</Button>
                         <Button icon={Printer} onClick={printReport} disabled={loading}>Štampaj izvještaj</Button>
-                        <select className="ui-input" style={{ width: 'auto' }} aria-label="Lokacija za štampu po danima" value={printLocationId} onChange={(e) => setPrintLocationId(e.target.value)}>
+                        <Select className="ui-input" style={{ width: 'auto' }} aria-label="Lokacija za štampu po danima" value={printLocationId} onChange={(e) => setPrintLocationId(e.target.value)}>
                             <option value="">Sve lokacije</option>
                             {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
+                        </Select>
                         <Button variant="secondary" icon={Printer} onClick={printDaily} disabled={loading}>Štampaj po danima</Button>
                     </>
                 )}

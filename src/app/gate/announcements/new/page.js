@@ -11,6 +11,7 @@ import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
 import api from '@/lib/api';
 import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 export default function NewAnnouncementPage() {
     const [suppliers, setSuppliers] = useState([]);
@@ -145,12 +146,12 @@ export default function NewAnnouncementPage() {
                         </datalist>
                     </Field>
                     <Field label="Narudžba (opciono)">
-                        <select className="ui-input" value={form.contractId} onChange={(e) => setForm((prev) => ({ ...prev, contractId: e.target.value }))}>
+                        <Select className="ui-input" value={form.contractId} onChange={(e) => setForm((prev) => ({ ...prev, contractId: e.target.value }))}>
                             <option value="">- Bez narudžbe (Spot) -</option>
                             {contracts.filter((c) => (c.direction || 'BUY') === 'BUY' || c.id === form.contractId).map((contract) => (
                                 <option key={contract.id} value={contract.id}>{contract.code || contract.id} — {contract.supplier?.name || '-'}</option>
                             ))}
-                        </select>
+                        </Select>
                     </Field>
                     <Field label="Materijal" required span="all">
                         <button type="button" className="ui-input" style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', cursor: 'pointer', background: selectedMaterial ? 'var(--primary-50)' : undefined }} onClick={() => setPickerOpen(true)}>

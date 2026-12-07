@@ -7,6 +7,7 @@ import { t } from '@/lib/translations';
 import Button from '@/components/UI/Button';
 import Input from '@/components/UI/Input';
 import styles from '@/app/fleet/vehicles/page.module.css';
+import Select from '@/components/UI/Select';
 
 export default function NewDriverPage() {
     const router = useRouter();
@@ -72,7 +73,7 @@ export default function NewDriverPage() {
                 />
                 <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>Status</label>
-                    <select
+                    <Select
                         name="status"
                         value={formData.status}
                         onChange={handleChange}
@@ -81,7 +82,7 @@ export default function NewDriverPage() {
                         <option value="Active">Active</option>
                         <option value="Inactive">Inactive</option>
                         <option value="On Leave">On Leave</option>
-                    </select>
+                    </Select>
                 </div>
 
                 <Button type="submit" disabled={loading}>

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, requireRoles } from '../middleware/auth.js';
 import { getPushPublicKey, isPushConfigured } from '../services/notificationService.js';
 
 const router = Router();
@@ -293,6 +293,58 @@ router.get('/locations', authMiddleware, async (req, res) => {
       address: c.address,
     })),
   });
+});
+
+const NAV_KEY = 'nav-modules';
+const shortText = (value, max) => String(value ?? '').trim().slice(0, max);
+
+/** Moduli menija od vlasnika: samo poznata polja i razumne dužine; null ako nije lista modula. */
+export function cleanNavModules(input) {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 40) return null;
+  const seenPaths = new Set();
+  const modules = [];
+  for (const raw of input) {
+    const title = shortText(raw?.title, 40);
+    if (!title) return null;
+    const items = (Array.isArray(raw?.items) ? raw.items : [])
+      .map((path) => shortText(path, 80))
+      // jedna stranica pripada samo jednom modulu
+      .filter((path) => path.startsWith('/') && !seenPaths.has(path) && seenPaths.add(path))
+      .slice(0, 40);
+    modules.push({
+      id: shortText(raw?.id, 40) || `m${modules.length + 1}`,
+      title,
+      icon: shortText(raw?.icon, 30),
+      color: shortText(raw?.color, 20),
+      items,
+    });
+  }
+  return modules;
+}
+
+router.get('/settings/nav-modules', authMiddleware, async (_req, res) => {
+  // bez tabele (prije prisma db push) aplikacija koristi zadane module
+  const row = await prisma.appSetting.findUnique({ where: { key: NAV_KEY } }).catch(() => null);
+  res.json({ data: row?.value || null });
+});
+
+router.put('/settings/nav-modules', authMiddleware, requireRoles('admin', 'manager'), async (req, res) => {
+  if (req.body?.reset) {
+    await prisma.appSetting.deleteMany({ where: { key: NAV_KEY } });
+    return res.json({ data: null });
+  }
+  const modules = cleanNavModules(req.body?.modules);
+  if (!modules) return res.status(400).json({ error: 'Svaki modul mora imati naziv.' });
+  try {
+    const row = await prisma.appSetting.upsert({
+      where: { key: NAV_KEY },
+      create: { key: NAV_KEY, value: modules },
+      update: { value: modules },
+    });
+    return res.json({ data: row.value });
+  } catch {
+    return res.status(500).json({ error: 'Moduli nisu sačuvani. Na serveru treba pokrenuti "npx prisma db push" u backend folderu.' });
+  }
 });
 
 export default router;

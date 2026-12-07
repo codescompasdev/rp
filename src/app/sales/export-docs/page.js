@@ -1,4 +1,5 @@
  'use client';
+import Select from '@/components/UI/Select';
 
 import { useEffect, useMemo, useState } from 'react';
 import api from '@/lib/api';
@@ -29,7 +30,7 @@ export default function ExportDocsPage() {
                 <div className="scada-panel" style={{ flex: '0 0 300px', display: 'flex', flexDirection: 'column' }}>
                     <div className="scada-header">IZBOR NALOGA</div>
                     <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Prodajni Nalog</label><select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} style={{ width: '100%', padding: '6px', marginTop: '4px' }}>{orders.map((order) => <option key={order.id} value={order.id}>{order.code} ({order.customer?.name || '-'})</option>)}</select></div>
+                        <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Prodajni Nalog</label><Select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} style={{ width: '100%', padding: '6px', marginTop: '4px' }}>{orders.map((order) => <option key={order.id} value={order.id}>{order.code} ({order.customer?.name || '-'})</option>)}</Select></div>
                         <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Kupac</label><input type="text" style={{ width: '100%', padding: '6px', marginTop: '4px', background: '#f8fafc' }} readOnly value={selectedOrder?.customer?.name || ''} /></div>
                         <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Materijal</label><input type="text" style={{ width: '100%', padding: '6px', marginTop: '4px', background: '#f8fafc' }} readOnly value={`${selectedOrder?.material?.code || '-'} / ${selectedOrder?.material?.name || '-'}`} /></div>
                         <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Količina</label><input type="text" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px', background: '#f8fafc' }} readOnly value={`${Number(selectedOrder?.qtyKg || 0).toLocaleString('bs-BA')} KG`} /></div>

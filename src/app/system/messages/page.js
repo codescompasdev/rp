@@ -10,6 +10,7 @@ import { Badge } from '@/components/UI/Badge';
 import api from '@/lib/api';
 import { getAuthUser } from '@/lib/authStorage';
 import { fmtDateTime, fmtNum } from '@/lib/format';
+import Select from '@/components/UI/Select';
 
 const STATUS_OPTIONS = [
     { value: 'all', label: 'Sve' },
@@ -141,11 +142,11 @@ export default function SystemMessagesPage() {
                                     <h2>{current.firstName} {current.lastName}</h2>
                                     <div className="muted">{[current.email, current.phone].filter(Boolean).join(' · ')}</div>
                                 </div>
-                                <select className="ui-input msg-status" value={current.status} onChange={(e) => updateStatus(current.id, e.target.value)} aria-label="Status poruke">
+                                <Select className="ui-input msg-status" value={current.status} onChange={(e) => updateStatus(current.id, e.target.value)} aria-label="Status poruke">
                                     {STATUS_OPTIONS.filter((item) => item.value !== 'all').map((option) => (
                                         <option key={option.value} value={option.value}>{option.label}</option>
                                     ))}
-                                </select>
+                                </Select>
                             </div>
                             <div className="msg-body">{current.message}</div>
                             <div className="msg-meta">

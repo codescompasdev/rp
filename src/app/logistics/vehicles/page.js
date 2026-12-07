@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { vehicles as initialVehicles } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -57,14 +58,14 @@ export default function VehiclesPage() {
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                         <div><label style={LABEL}>Registracija *</label><input type="text" className="font-mono" style={INPUT} placeholder="T85-J-441" value={formData.plate} onChange={e => setFormData({ ...formData, plate: e.target.value })} required /></div>
-                        <div><label style={LABEL}>Tip Vozila *</label><select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Kamion Kuka</option><option>Tegljač</option><option>Bager</option><option>Grajfer</option><option>Viljuškar</option><option>Prikolica</option></select></div>
+                        <div><label style={LABEL}>Tip Vozila *</label><Select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Kamion Kuka</option><option>Tegljač</option><option>Bager</option><option>Grajfer</option><option>Viljuškar</option><option>Prikolica</option></Select></div>
                         <div><label style={LABEL}>Marka & Model</label><input type="text" style={INPUT} placeholder="MAN TGS 26.400" value={formData.brand} onChange={e => setFormData({ ...formData, brand: e.target.value })} /></div>
                         <div><label style={LABEL}>Godina Proizvodnje</label><input type="number" className="font-mono" style={INPUT} value={formData.year} onChange={e => setFormData({ ...formData, year: e.target.value })} /></div>
                         <div><label style={LABEL}>Br. Šasije (VIN)</label><input type="text" className="font-mono" style={INPUT} value={formData.vin} onChange={e => setFormData({ ...formData, vin: e.target.value })} /></div>
                         <div><label style={LABEL}>Trenutna Kilometraža</label><input type="number" className="font-mono" style={INPUT} value={formData.km} onChange={e => setFormData({ ...formData, km: e.target.value })} /></div>
                         <div><label style={LABEL}>Datum Registracije</label><input type="date" className="font-mono" style={INPUT} value={formData.regDate} onChange={e => setFormData({ ...formData, regDate: e.target.value })} /></div>
                         <div><label style={LABEL}>Istek Registracije</label><input type="date" className="font-mono" style={INPUT} value={formData.regExpiry} onChange={e => setFormData({ ...formData, regExpiry: e.target.value })} /></div>
-                        <div><label style={LABEL}>Tip Goriva</label><select style={INPUT} value={formData.fuelType} onChange={e => setFormData({ ...formData, fuelType: e.target.value })}><option>Diesel</option><option>Benzin</option><option>Električno</option></select></div>
+                        <div><label style={LABEL}>Tip Goriva</label><Select style={INPUT} value={formData.fuelType} onChange={e => setFormData({ ...formData, fuelType: e.target.value })}><option>Diesel</option><option>Benzin</option><option>Električno</option></Select></div>
                         <div><label style={LABEL}>Kapacitet Rezervoara (L)</label><input type="number" className="font-mono" style={INPUT} value={formData.tankL} onChange={e => setFormData({ ...formData, tankL: e.target.value })} /></div>
                     </div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>

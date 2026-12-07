@@ -1,4 +1,5 @@
  'use client';
+import Select from '@/components/UI/Select';
 
 import { useEffect, useMemo, useState } from 'react';
 import api from '@/lib/api';
@@ -29,7 +30,7 @@ export default function LoadingPage() {
             <h2 style={{ fontSize: '14px', textTransform: 'uppercase' }}>Utovar & Kontrola Izlaza</h2>
             <div className="scada-panel">
                 <div style={{ padding: '12px', background: '#1e293b', color: 'white', display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-                    <div style={{ minWidth: '180px' }}><span style={{ fontSize: '10px', color: '#94a3b8' }}>NALOG</span><div><select className="font-mono" value={selectedId} onChange={(e) => setSelectedId(e.target.value)} style={{ marginTop: '4px', padding: '4px', minWidth: '180px' }}>{orders.map((order) => <option key={order.id} value={order.id}>{order.code}</option>)}</select></div></div>
+                    <div style={{ minWidth: '180px' }}><span style={{ fontSize: '10px', color: '#94a3b8' }}>NALOG</span><div><Select className="font-mono" value={selectedId} onChange={(e) => setSelectedId(e.target.value)} style={{ marginTop: '4px', padding: '4px', minWidth: '180px' }}>{orders.map((order) => <option key={order.id} value={order.id}>{order.code}</option>)}</Select></div></div>
                     <div><span style={{ fontSize: '10px', color: '#94a3b8' }}>KUPAC</span><div>{selectedOrder?.customer?.name || '-'}</div></div>
                     <div><span style={{ fontSize: '10px', color: '#94a3b8' }}>MATERIJAL</span><div>{selectedOrder?.material?.code || '-'} / {selectedOrder?.material?.name || '-'}</div></div>
                     <div><span style={{ fontSize: '10px', color: '#94a3b8' }}>TARGET</span><div className="font-mono" style={{ fontWeight: 700 }}>{targetKg.toLocaleString('bs-BA')} KG</div></div>

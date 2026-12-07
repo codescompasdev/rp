@@ -7,6 +7,7 @@ import { t } from '@/lib/translations';
 import Button from '@/components/UI/Button';
 import Input from '@/components/UI/Input';
 import styles from '@/app/fleet/vehicles/page.module.css';
+import Select from '@/components/UI/Select';
 
 export default function NewOrderPage() {
     const router = useRouter();
@@ -60,7 +61,7 @@ export default function NewOrderPage() {
 
                 <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>{t('Vehicle')}</label>
-                    <select
+                    <Select
                         name="vehicleId"
                         value={formData.vehicleId}
                         onChange={handleChange}
@@ -69,12 +70,12 @@ export default function NewOrderPage() {
                     >
                         <option value="">{t('Select Vehicle')}</option>
                         {vehicles.map(v => <option key={v._id || v.id} value={v._id || v.id}>{v.plateNumber}</option>)}
-                    </select>
+                    </Select>
                 </div>
 
                 <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>{t('Driver')}</label>
-                    <select
+                    <Select
                         name="driverId"
                         value={formData.driverId}
                         onChange={handleChange}
@@ -82,7 +83,7 @@ export default function NewOrderPage() {
                     >
                         <option value="">{t('Select Driver')}</option>
                         {drivers.map(d => <option key={d._id || d.id} value={d._id || d.id}>{d.name}</option>)}
-                    </select>
+                    </Select>
                 </div>
 
                 <Button type="submit" disabled={loading}>{loading ? 'Creating...' : 'Create Order'}</Button>

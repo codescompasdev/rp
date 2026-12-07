@@ -1,3 +1,4 @@
+import Select from '@/components/UI/Select';
 export default function DispatchPage() {
     const targetTonnage = 25000;
     const loadedTonnage = 24850;
@@ -14,11 +15,11 @@ export default function DispatchPage() {
 
                     <div style={{ display: 'grid', gap: '8px' }}>
                         <label style={{ fontSize: '12px', fontWeight: 'bold' }}>Buyer Destination</label>
-                        <select style={{ padding: '8px' }}>
+                        <Select style={{ padding: '8px' }}>
                             <option>Zenica Steelworks (Z-1002)</option>
                             <option>Aluminij Mostar</option>
                             <option>Export - Port of Ploce</option>
-                        </select>
+                        </Select>
                     </div>
 
                     <div style={{ display: 'grid', gap: '8px' }}>

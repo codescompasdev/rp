@@ -28,6 +28,7 @@ import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
 import StatCard from '@/components/UI/StatCard';
 import { Badge } from '@/components/UI/Badge';
+import Select from '@/components/UI/Select';
 
 const fold = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'dj');
 const tons = (kg) => `${fmtNum(toNum(kg) / 1000, 2)} t`;
@@ -43,7 +44,6 @@ const countLabel = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'materijal' :
 
 export default function MaterialsPage() {
     const [rows, setRows] = useState([]);
-    const [locations, setLocations] = useState([]);
     const [types, setTypes] = useState([]);
     const [locationName, setLocationName] = useState('');
     const [loading, setLoading] = useState(true);
@@ -85,9 +85,7 @@ export default function MaterialsPage() {
         loadData();
         api.get('/locations')
             .then((res) => {
-                const list = res?.data?.data || [];
-                setLocations(list);
-                const active = list.find((row) => row.id === getActiveCompanyId());
+                const active = (res?.data?.data || []).find((row) => row.id === getActiveCompanyId());
                 setLocationName(active?.name || '');
             })
             .catch(() => setLocationName(''));
@@ -139,11 +137,6 @@ export default function MaterialsPage() {
         return map;
     }, [rows]);
     const activeColumn = columns.find((c) => c.name === activeType);
-    // kolone po lokacijama (server ih šalje samo adminu)
-    const perLocation = rows.some((row) => Array.isArray(row.byCompany)) && locations.length > 1;
-    const LOC_SHADES = ['#0e1116', '#8a9099', '#cfcfca', '#b9bdc3'];
-    const kgAt = (row, companyId) => toNum((row.byCompany || []).find((c) => c.companyId === companyId)?.stockKg);
-    const kgAll = (row) => (row.byCompany || []).reduce((sum, c) => sum + toNum(c.stockKg), 0);
     const totalValue = rows.reduce((sum, row) => sum + Math.max(0, toNum(row.stockKg)) * toNum(row.avgBuyPrice), 0);
     const negative = rows.filter((row) => toNum(row.stockKg) < -0.009).length;
 
@@ -372,11 +365,11 @@ export default function MaterialsPage() {
                             </div>
                             <div className="mat-main-tools">
                                 <input className="ui-input mat-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Naziv ili šifra" aria-label="Traži materijal" />
-                                <select className="ui-input mat-sort" value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Redoslijed">
+                                <Select className="ui-input mat-sort" value={sortKey} onChange={(e) => setSortKey(e.target.value)} aria-label="Redoslijed">
                                     <option value="name">Po nazivu</option>
                                     <option value="stock">Po stanju</option>
                                     <option value="code">Po šifri</option>
-                                </select>
+                                </Select>
                                 <label className="mat-check">
                                     <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
                                     Samo sa stanjem
@@ -400,13 +393,7 @@ export default function MaterialsPage() {
                                             {activeType === ALL && <th>Tip</th>}
                                             <th className="num">Otkup KM/kg</th>
                                             <th className="num">Prodaja KM/kg</th>
-                                            {perLocation ? (
-                                                <>
-                                                    <th style={{ width: '14%' }}>Po lokacijama</th>
-                                                    {locations.map((loc) => <th key={loc.id} className="num">{loc.name}</th>)}
-                                                    <th className="num">Ukupno</th>
-                                                </>
-                                            ) : <th className="num">Na stanju</th>}
+                                            <th className="num">Na stanju</th>
                                             <th>Status</th>
                                         </tr>
                                     </thead>
@@ -424,24 +411,7 @@ export default function MaterialsPage() {
                                                     {activeType === ALL && <td className="muted">{col.name}</td>}
                                                     <td className="num">{toNum(row.buyPrice) > 0 ? fmtPrice(row.buyPrice) : '—'}</td>
                                                     <td className="num">{toNum(row.mktPrice) > 0 ? fmtPrice(row.mktPrice) : '—'}</td>
-                                                    {perLocation ? (
-                                                        <>
-                                                            <td>
-                                                                <div className="mat-dist" aria-hidden="true">
-                                                                    {locations.map((loc, i) => {
-                                                                        const total = kgAll(row);
-                                                                        const kg = Math.max(0, kgAt(row, loc.id));
-                                                                        return total > 0 ? <i key={loc.id} style={{ width: `${(kg / total) * 100}%`, background: LOC_SHADES[i % LOC_SHADES.length] }} /> : null;
-                                                                    })}
-                                                                </div>
-                                                            </td>
-                                                            {locations.map((loc) => {
-                                                                const kg = kgAt(row, loc.id);
-                                                                return <td key={loc.id} className="num" style={{ color: kg < -0.009 ? 'var(--danger-ink)' : undefined }}>{Math.abs(kg) > 0.009 ? fmtNum(kg) : '—'}</td>;
-                                                            })}
-                                                            <td className="num" style={{ fontWeight: 600 }}>{fmtNum(kgAll(row))} kg</td>
-                                                        </>
-                                                    ) : <td className="num" style={{ fontWeight: 600 }}>{fmtNum(row.stockKg)} kg</td>}
+                                                    <td className="num" style={{ fontWeight: 600 }}>{fmtNum(row.stockKg)} kg</td>
                                                     <td><Badge tone={state === 'in' ? 'success' : state === 'neg' ? 'danger' : 'neutral'} dot>{STOCK_LABEL[state]}</Badge></td>
                                                 </tr>
                                             );
@@ -488,10 +458,10 @@ export default function MaterialsPage() {
                                 <input className="ui-input lg" value={materialForm.name} onChange={(e) => setMaterialForm((p) => ({ ...p, name: e.target.value }))} placeholder="npr. Željezo E3" autoFocus />
                             </Field>
                             <Field label="Tip materijala" required>
-                                <select className="ui-input lg" value={materialForm.newTypeMode ? '__new__' : materialForm.categoryId} onChange={(e) => setMaterialForm((p) => ({ ...p, newTypeMode: e.target.value === '__new__', categoryId: e.target.value === '__new__' ? p.categoryId : e.target.value }))}>
+                                <Select className="ui-input lg" value={materialForm.newTypeMode ? '__new__' : materialForm.categoryId} onChange={(e) => setMaterialForm((p) => ({ ...p, newTypeMode: e.target.value === '__new__', categoryId: e.target.value === '__new__' ? p.categoryId : e.target.value }))}>
                                     {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                                     <option value="__new__">+ Novi tip…</option>
-                                </select>
+                                </Select>
                             </Field>
                             {materialForm.newTypeMode ? (
                                 <Field label="Naziv novog tipa" required>
@@ -514,10 +484,10 @@ export default function MaterialsPage() {
                                 <input className="ui-input lg" inputMode="decimal" value={materialForm.basePrice} onChange={(e) => setMaterialForm((p) => ({ ...p, basePrice: e.target.value }))} placeholder="0,45" />
                             </Field>
                             <Field label="Jedinica">
-                                <select className="ui-input lg" value={materialForm.baseUnit} onChange={(e) => setMaterialForm((p) => ({ ...p, baseUnit: e.target.value }))}>
+                                <Select className="ui-input lg" value={materialForm.baseUnit} onChange={(e) => setMaterialForm((p) => ({ ...p, baseUnit: e.target.value }))}>
                                     <option value="KG">kg</option>
                                     <option value="KOM">kom</option>
-                                </select>
+                                </Select>
                             </Field>
                         </div>
                         {formError && <Alert tone="danger">{formError}</Alert>}
@@ -588,8 +558,6 @@ export default function MaterialsPage() {
                 .mat-search { width: 200px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
                 .mat-sort { width: 140px; height: 36px; font-size: 13.5px; }
                 .mat-row { cursor: pointer; }
-                .mat-dist { display: flex; height: 6px; border-radius: 999px; overflow: hidden; gap: 1px; background: var(--border-soft); min-width: 80px; }
-                .mat-dist i { display: block; height: 100%; }
                 .mat-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
                 @media (max-width: 900px) {
                     .mat-layout { grid-template-columns: minmax(0, 1fr); }

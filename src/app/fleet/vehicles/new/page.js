@@ -7,6 +7,7 @@ import { t } from '@/lib/translations';
 import Button from '@/components/UI/Button';
 import Input from '@/components/UI/Input';
 import styles from '../page.module.css'; // Reusing list styles for container/header
+import Select from '@/components/UI/Select';
 
 export default function NewVehiclePage() {
     const router = useRouter();
@@ -102,7 +103,7 @@ export default function NewVehiclePage() {
 
                 <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>{t('Status')}</label>
-                    <select
+                    <Select
                         name="status"
                         value={formData.status}
                         onChange={handleChange}
@@ -111,7 +112,7 @@ export default function NewVehiclePage() {
                         <option value="Active">Active</option>
                         <option value="Maintenance">Maintenance</option>
                         <option value="Retired">Retired</option>
-                    </select>
+                    </Select>
                 </div>
 
                 <div style={{ marginBottom: '1rem' }}>

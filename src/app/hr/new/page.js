@@ -1,4 +1,5 @@
 'use client';
+import Select from '@/components/UI/Select';
 
 export default function NewWorkerPage() {
     return (
@@ -9,8 +10,8 @@ export default function NewWorkerPage() {
                 <div style={{ padding: '16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Ime i Prezime *</label><input type="text" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>JMBG</label><input type="text" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Pozicija *</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>Vagar</option><option>Kontrolor Kvaliteta</option><option>Šef Smjene</option><option>Bagerista</option><option>Mehaničar</option><option>Radnik u Preradi</option><option>Viljuškarista</option><option>Portir</option></select></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Smjena</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>I (06:00-14:00)</option><option>II (14:00-22:00)</option><option>III (22:00-06:00)</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Pozicija *</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>Vagar</option><option>Kontrolor Kvaliteta</option><option>Šef Smjene</option><option>Bagerista</option><option>Mehaničar</option><option>Radnik u Preradi</option><option>Viljuškarista</option><option>Portir</option></Select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Smjena</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>I (06:00-14:00)</option><option>II (14:00-22:00)</option><option>III (22:00-06:00)</option></Select></div>
                 </div>
             </div>
             <div className="scada-panel">
@@ -18,7 +19,7 @@ export default function NewWorkerPage() {
                 <div style={{ padding: '16px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Istek HTZ Opreme</label><input type="date" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Istek Ljekarskog</label><input type="date" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Obuka ZNR</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>Položeno</option><option>Nije Položeno</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Obuka ZNR</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>Položeno</option><option>Nije Položeno</option></Select></div>
                 </div>
             </div>
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>

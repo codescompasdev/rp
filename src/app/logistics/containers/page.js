@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { containers as initialContainers } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -51,8 +52,8 @@ export default function ContainersPage() {
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                         <div><label style={LABEL}>ID Kontejnera *</label><input type="text" className="font-mono" style={INPUT} placeholder="CNT-006" value={formData.id} onChange={e => setFormData({ ...formData, id: e.target.value })} required /></div>
-                        <div><label style={LABEL}>Tip *</label><select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Abroll 20m³</option><option>Abroll 30m³</option><option>Abroll 40m³</option><option>Mulda 7m³</option><option>Mulda 10m³</option></select></div>
-                        <div><label style={LABEL}>Početna Lokacija</label><select style={INPUT} value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })}><option>Lager Pale</option><option>Lager Banja Luka</option><option>Lager Bijeljina</option></select></div>
+                        <div><label style={LABEL}>Tip *</label><Select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Abroll 20m³</option><option>Abroll 30m³</option><option>Abroll 40m³</option><option>Mulda 7m³</option><option>Mulda 10m³</option></Select></div>
+                        <div><label style={LABEL}>Početna Lokacija</label><Select style={INPUT} value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })}><option>Lager Pale</option><option>Lager Banja Luka</option><option>Lager Bijeljina</option></Select></div>
                         <div><label style={LABEL}>QR Kod / Barkod</label><input type="text" className="font-mono" style={INPUT} value={formData.qrCode} onChange={e => setFormData({ ...formData, qrCode: e.target.value })} /></div>
                         <div><label style={LABEL}>Napomena</label><textarea style={{ ...INPUT, resize: 'vertical', minHeight: '50px' }} value={formData.note} onChange={e => setFormData({ ...formData, note: e.target.value })} /></div>
                     </div>

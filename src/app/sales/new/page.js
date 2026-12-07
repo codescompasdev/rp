@@ -13,6 +13,7 @@ import SalesLineItems from '@/components/Sales/SalesLineItems';
 import api from '@/lib/api';
 import { loadStockByMaterial } from '@/lib/stock';
 import { normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 let lineSeq = 0;
 const newLine = () => ({ id: `line-${Date.now()}-${lineSeq += 1}`, material: null, qtyKg: '', pricePerKg: '' });
@@ -90,17 +91,17 @@ export default function NewSalesOrderPage() {
                 <div className="stack" style={{ gap: 18 }}>
                     <div className="ui-form-grid">
                         <Field label="Kupac" required>
-                            <select className="ui-input" value={form.customerId} onChange={(e) => setForm((prev) => ({ ...prev, customerId: e.target.value }))}>
+                            <Select className="ui-input" value={form.customerId} onChange={(e) => setForm((prev) => ({ ...prev, customerId: e.target.value }))}>
                                 {!customers.length && <option value="">Nema kupaca</option>}
                                 {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
-                            </select>
+                            </Select>
                         </Field>
                         <Field label="Način isporuke">
-                            <select className="ui-input" value={form.delivery} onChange={(e) => setForm((prev) => ({ ...prev, delivery: e.target.value }))}>
+                            <Select className="ui-input" value={form.delivery} onChange={(e) => setForm((prev) => ({ ...prev, delivery: e.target.value }))}>
                                 <option value="Domaća Prodaja">Domaća prodaja</option>
                                 <option value="Izvoz (EU)">Izvoz (EU)</option>
                                 <option value="Izvoz (Non-EU)">Izvoz (Non-EU)</option>
-                            </select>
+                            </Select>
                         </Field>
                     </div>
                     <div>

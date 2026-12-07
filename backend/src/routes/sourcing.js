@@ -2,6 +2,16 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { authMiddleware } from '../middleware/auth.js';
 import { applyContractProgress } from '../services/contractProgress.js';
+
+/** Broj narudžbe "15/2026": redni broj u godini, nastavlja i stare brojeve oblika NAR-2026-014. */
+export function nextContractCode(codes, year) {
+  const lastNo = codes.reduce((max, code) => {
+    const match = String(code).match(new RegExp(`^(?:NAR-${year}-(\\d+)|(\\d+)/${year})$`));
+    return match ? Math.max(max, Number(match[1] || match[2])) : max;
+  }, 0);
+  return `${lastNo + 1}/${year}`;
+}
+
 const router = Router();
 const prisma = new PrismaClient();
 router.use(authMiddleware);
@@ -142,10 +152,12 @@ router.post('/contracts', async (req, res) => {
   }
 
   // count()+1 je davao već zauzet kod nakon brisanja narudžbe → kreiranje padne
-  const prefix = `NAR-${new Date().getFullYear()}-`;
-  const existingCodes = await prisma.contract.findMany({ where: { code: { startsWith: prefix } }, select: { code: true } });
-  const lastNo = existingCodes.reduce((max, row) => Math.max(max, Number(row.code.slice(prefix.length)) || 0), 0);
-  const code = `${prefix}${String(lastNo + 1).padStart(3, '0')}`;
+  const year = new Date().getFullYear();
+  const existingCodes = await prisma.contract.findMany({
+    where: { OR: [{ code: { startsWith: `NAR-${year}-` } }, { code: { endsWith: `/${year}` } }] },
+    select: { code: true },
+  });
+  const code = nextContractCode(existingCodes.map((row) => row.code), year);
   const data = await prisma.contract.create({
     data: {
       code,

@@ -1,4 +1,5 @@
 'use client';
+import Select from '@/components/UI/Select';
 
 export default function NewDriverPage() {
     return (
@@ -16,12 +17,12 @@ export default function NewDriverPage() {
             <div className="scada-panel">
                 <div className="scada-header" style={{ background: '#475569' }}>VOZAČKA DOZVOLA & KVALIFIKACIJE</div>
                 <div style={{ padding: '16px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Kategorija *</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>B</option><option>C</option><option>CE</option><option>D</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Kategorija *</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>B</option><option>C</option><option>CE</option><option>D</option></Select></div>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Br. Vozačke</label><input type="text" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Istek Dozvole</label><input type="date" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>ADR Dozvola</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>NE</option><option>DA - Klasa 1-9</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>ADR Dozvola</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>NE</option><option>DA - Klasa 1-9</option></Select></div>
                     <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Ljekarski (Istek)</label><input type="date" className="font-mono" style={{ width: '100%', padding: '6px', marginTop: '4px' }} /></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Dodjeljeno Vozilo</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>- Nije dodjeljen -</option><option>T85-J-441 (MAN)</option><option>T85-J-442 (Scania)</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Dodjeljeno Vozilo</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }}><option>- Nije dodjeljen -</option><option>T85-J-441 (MAN)</option><option>T85-J-442 (Scania)</option></Select></div>
                 </div>
             </div>
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>

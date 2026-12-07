@@ -9,6 +9,7 @@ import Button from '@/components/UI/Button';
 import Input from '@/components/UI/Input';
 import { normalizeApiList } from '@/lib/materialsAdapter';
 import styles from '../auth.module.css';
+import Select from '@/components/UI/Select';
 
 export default function RegisterPage() {
     const router = useRouter();
@@ -67,16 +68,16 @@ export default function RegisterPage() {
 
                     <div className={styles.formGroup}>
                         <label>Uloga</label>
-                        <select name="role" value={formData.role} onChange={handleChange} className={styles.select}>
+                        <Select name="role" value={formData.role} onChange={handleChange} className={styles.select}>
                             <option value="operator">Radnik (operator)</option>
                             <option value="manager">Vlasnik (manager)</option>
                             <option value="admin">Administrator</option>
-                        </select>
+                        </Select>
                     </div>
                     {formData.role !== 'admin' && (
                         <div className={styles.formGroup}>
                             <label>Lokacija</label>
-                            <select name="companyId" value={formData.companyId} onChange={handleChange} className={styles.select} required>
+                            <Select name="companyId" value={formData.companyId} onChange={handleChange} className={styles.select} required>
                                 {locations.length ? locations.map((location) => (
                                     <option key={location.id} value={location.id}>
                                         {location.code ? `${location.code} - ${location.name}` : location.name}
@@ -84,7 +85,7 @@ export default function RegisterPage() {
                                 )) : (
                                     <option value="">Nema dostupnih lokacija</option>
                                 )}
-                            </select>
+                            </Select>
                         </div>
                     )}
 

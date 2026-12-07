@@ -12,9 +12,10 @@ import { metalPalette } from '@/components/UI/MetalArt';
 import api from '@/lib/api';
 import { fmtNum } from '@/lib/format';
 import { displayCode, materialType, normalizeApiList, toPickedMaterial } from '@/lib/materialsAdapter';
-import { revealIn } from '@/lib/motion';
+import Select from '@/components/UI/Select';
 
 const ALL = '__all__';
+const fmtPrice = (value) => Number(value || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fold = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'dj');
 const emptyNew = { name: '', categoryId: '', newTypeMode: false, newType: '', code: '', buyPrice: '' };
 
@@ -29,7 +30,8 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
     const [createLoading, setCreateLoading] = useState(false);
     const [createError, setCreateError] = useState('');
     const [newMaterial, setNewMaterial] = useState(emptyNew);
-    const gridRef = useRef(null);
+    const [active, setActive] = useState(0);
+    const listRef = useRef(null);
 
     const fetchAll = () => {
         setLoading(true);
@@ -47,6 +49,7 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
     useEffect(() => {
         if (!open) return;
         setSearch('');
+        setActive(0);
         setCreateOpen(false);
         fetchAll();
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -67,16 +70,22 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
             .sort((a, b) => rank.get(materialType(a)) - rank.get(materialType(b)) || String(a.name).localeCompare(String(b.name), 'bs', { numeric: true }));
     }, [materials, search, type, typeCounts]);
 
-    // filtered je složen po tipu, pa su grupe istim redom (prvi red = ono što Enter bira)
-    const groups = useMemo(() => {
-        const map = new Map();
-        for (const m of filtered) map.set(materialType(m), [...(map.get(materialType(m)) || []), m]);
-        return [...map];
-    }, [filtered]);
-
+    useEffect(() => { setActive(0); }, [search, type]);
     useEffect(() => {
-        if (open && gridRef.current) revealIn(gridRef.current.children, { stagger: 0.03 });
-    }, [open, type, materials]);
+        listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+    }, [active]);
+
+    // strelice biraju red, Enter uzima označeni materijal
+    const onSearchKey = (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const dir = event.key === 'ArrowDown' ? 1 : -1;
+            setActive((i) => Math.min(Math.max(i + dir, 0), Math.max(filtered.length - 1, 0)));
+        } else if (event.key === 'Enter' && filtered[active]) {
+            event.preventDefault();
+            pick(filtered[active]);
+        }
+    };
 
     const pick = (material) => {
         onSelect?.({ material: toPickedMaterial(material), variant: null });
@@ -117,27 +126,17 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
     if (!open) return null;
 
     return (
-        <Modal open={open} onClose={onClose} title="Odaberi materijal" subtitle={loading ? 'Učitavam…' : `${filtered.length} materijala`} width={980} zIndex={3500}>
+        <Modal open={open} onClose={onClose} title="Odaberi materijal" subtitle={loading ? 'Učitavam…' : `${filtered.length} od ${materials.length} materijala`} width={1040} zIndex={3500}>
             <div className="mp-top">
                 <SearchInput
                     value={search}
                     onChange={setSearch}
-                    placeholder="Kucaj naziv, npr. željezo, bakar, felge…"
+                    placeholder="Kucaj naziv ili šifru, npr. željezo, bakar, felge…"
                     autoFocus
-                    onKeyDown={(e) => { if (e.key === 'Enter' && filtered[0]) pick(filtered[0]); }}
+                    onKeyDown={onSearchKey}
+                    aria-controls="mp-list"
                 />
                 <Button variant="secondary" icon={Plus} onClick={openCreate}>Novi materijal</Button>
-            </div>
-
-            <div className="mp-types" role="tablist" aria-label="Tip materijala">
-                <button type="button" role="tab" aria-selected={type === ALL} className="mp-type" data-active={type === ALL} onClick={() => setType(ALL)}>
-                    Sve <span>{materials.length}</span>
-                </button>
-                {typeCounts.map(([name, count]) => (
-                    <button key={name} type="button" role="tab" aria-selected={type === name} className="mp-type" data-active={type === name} onClick={() => setType(name)}>
-                        {name} <span>{count}</span>
-                    </button>
-                ))}
             </div>
 
             {createOpen && (
@@ -148,10 +147,10 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
                             <input className="ui-input lg" value={newMaterial.name} onChange={(e) => setNewMaterial((p) => ({ ...p, name: e.target.value }))} placeholder="npr. Željezo E3" autoFocus />
                         </Field>
                         <Field label="Tip materijala" required>
-                            <select className="ui-input lg" value={newMaterial.newTypeMode ? '__new__' : newMaterial.categoryId} onChange={(e) => setNewMaterial((p) => ({ ...p, newTypeMode: e.target.value === '__new__', categoryId: e.target.value === '__new__' ? p.categoryId : e.target.value }))}>
+                            <Select className="ui-input lg" value={newMaterial.newTypeMode ? '__new__' : newMaterial.categoryId} onChange={(e) => setNewMaterial((p) => ({ ...p, newTypeMode: e.target.value === '__new__', categoryId: e.target.value === '__new__' ? p.categoryId : e.target.value }))}>
                                 {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                                 <option value="__new__">+ Novi tip…</option>
-                            </select>
+                            </Select>
                         </Field>
                         {newMaterial.newTypeMode && (
                             <Field label="Naziv novog tipa" required>
@@ -173,75 +172,108 @@ export default function MaterialPicker({ open, onClose, onSelect, onMaterialCrea
                 </div>
             )}
 
-            <div className="mp-board" ref={gridRef}>
-                {groups.map(([kind, items]) => (
-                    <section key={kind} className="mp-col" aria-label={kind} style={{ borderTopColor: metalPalette(kind).mid }}>
-                        <header className="mp-col-head"><b>{kind}</b><span>{items.length}</span></header>
-                        {items.map((m) => {
-                            const code = displayCode(m.code);
-                            const stock = stockById.get(m.id) || 0;
-                            return (
-                                // Enter bira prvi red pretrage, zato je istaknut
-                                <button type="button" key={m.id} className="mp-row" data-first={Boolean(search.trim()) && m.id === filtered[0]?.id} onClick={() => pick(m)}>
-                                    <span className="mp-name"><b>{m.name}</b>{code && <small>{code}</small>}</span>
-                                    <span className="mp-stock" data-state={stock < -0.009 ? 'neg' : stock > 0.009 ? 'in' : 'out'}>{fmtNum(stock)} kg</span>
-                                </button>
-                            );
-                        })}
-                    </section>
-                ))}
+            <div className="mp-body">
+                <nav className="mp-types" aria-label="Tip materijala">
+                    <button type="button" className="mp-type" aria-pressed={type === ALL} onClick={() => setType(ALL)}>
+                        <span className="mp-dot" style={{ background: 'var(--ink)' }} aria-hidden="true" />
+                        <span className="mp-type-name">Svi materijali</span>
+                        <small>{materials.length}</small>
+                    </button>
+                    {typeCounts.map(([name, count]) => (
+                        <button key={name} type="button" className="mp-type" aria-pressed={type === name} onClick={() => setType(name)}>
+                            <span className="mp-dot" style={{ background: metalPalette(name).mid }} aria-hidden="true" />
+                            <span className="mp-type-name">{name}</span>
+                            <small>{count}</small>
+                        </button>
+                    ))}
+                </nav>
+
+                <div className="mp-list" id="mp-list" role="listbox" aria-label="Materijali" ref={listRef}>
+                    <div className="mp-head" aria-hidden="true">
+                        <span>Materijal</span>
+                        <span>Tip</span>
+                        <span className="num">Otkup KM/kg</span>
+                        <span className="num">Na stanju</span>
+                    </div>
+                    {filtered.map((m, i) => {
+                        const code = displayCode(m.code);
+                        const stock = stockById.get(m.id) || 0;
+                        const kind = materialType(m);
+                        return (
+                            <button
+                                type="button"
+                                role="option"
+                                key={m.id}
+                                data-index={i}
+                                aria-selected={i === active}
+                                className="mp-row"
+                                onMouseEnter={() => setActive(i)}
+                                onClick={() => pick(m)}
+                            >
+                                <span className="mp-name">
+                                    <span className="mp-dot" style={{ background: metalPalette(kind).mid }} aria-hidden="true" />
+                                    <span><b>{m.name}</b>{code && <small>{code}</small>}</span>
+                                </span>
+                                <span className="mp-kind">{kind}</span>
+                                <span className="num mp-price">{Number(m.buyPrice) > 0 ? fmtPrice(m.buyPrice) : '—'}</span>
+                                <span className="num mp-stock" data-state={stock < -0.009 ? 'neg' : stock > 0.009 ? 'in' : 'out'}>{fmtNum(stock)} kg</span>
+                            </button>
+                        );
+                    })}
+                    {!loading && filtered.length === 0 && (
+                        <EmptyState
+                            icon={PackageSearch}
+                            title={search ? `Nema materijala "${search}"` : 'Nema materijala'}
+                            text="Ako ga nema u katalogu, dodaj ga odmah."
+                            action={<Button variant="soft" icon={Plus} onClick={openCreate}>Dodaj novi materijal</Button>}
+                        />
+                    )}
+                </div>
             </div>
-            {!loading && filtered.length === 0 && (
-                <EmptyState
-                    icon={PackageSearch}
-                    title={search ? `Nema materijala "${search}"` : 'Nema materijala'}
-                    text="Ako ga nema u katalogu, dodaj ga odmah."
-                    action={<Button variant="soft" icon={Plus} onClick={openCreate}>Dodaj novi materijal</Button>}
-                />
-            )}
+            <div className="mp-hint" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> biraj red · <kbd>Enter</kbd> uzmi materijal · <kbd>Esc</kbd> zatvori</div>
 
             <style>{`
                 .mp-top { display: flex; gap: 10px; align-items: center; }
                 .mp-top > :first-child { flex: 1; }
-                .mp-top .ui-input { height: 46px; font-size: 16px; }
-                .mp-types { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
-                .mp-type {
-                    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
-                    border-radius: 999px; min-height: 44px; padding: 0 16px; font-size: 14px; font-weight: 500; cursor: pointer;
-                    display: inline-flex; gap: 8px; align-items: center; transition: background .15s, border-color .15s, color .15s;
-                }
-                .mp-type span { font-size: 12.5px; color: var(--text-3); }
-                .mp-type:hover { border-color: var(--primary); }
-                .mp-type[data-active="true"] { background: var(--text); border-color: var(--text); color: #fff; font-weight: 600; }
-                .mp-type[data-active="true"] span { color: rgba(255,255,255,.75); }
-                .mp-type:focus-visible, .mp-tile:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-                .mp-create { margin-bottom: 14px; border: 1px solid var(--border); padding: 16px; border-radius: var(--radius-lg); background: var(--surface-2); }
-                .mp-board {
-                    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start;
-                    max-height: min(58vh, 600px); overflow-y: auto; padding: 2px;
-                }
-                .mp-col { border: 1px solid var(--border); border-top: 4px solid var(--border-strong); border-radius: 12px; background: var(--surface); overflow: hidden; }
-                .mp-col-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
-                .mp-col-head b { font-size: 14px; font-weight: 700; color: var(--text); }
-                .mp-col-head span { font-size: 12.5px; color: var(--text-3); }
-                .mp-row {
-                    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; padding: 6px 14px;
-                    border: 0; border-bottom: 1px solid var(--surface-3); background: transparent; text-align: left; cursor: pointer; font-family: inherit;
-                    transition: background .12s;
-                }
-                .mp-row:last-child { border-bottom: 0; }
-                .mp-row:hover, .mp-row[data-first="true"] { background: var(--surface-hover); }
-                .mp-row:active { background: var(--surface-3); }
-                .mp-row:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
-                .mp-name { display: flex; flex-direction: column; min-width: 0; }
-                .mp-name b { font-size: 14.5px; font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
-                .mp-name small { font-family: var(--font-code); font-size: 11.5px; color: var(--text-3); }
-                .mp-stock { font-size: 13.5px; font-weight: 600; color: var(--success-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-                .mp-stock[data-state="out"] { color: var(--text-3); font-weight: 500; }
-                .mp-stock[data-state="neg"] { color: var(--danger-ink); }
-                @media (max-width: 640px) {
+                .mp-top .ui-input { height: 48px; font-size: 16px; }
+                .mp-create { margin-top: 14px; border: 1px solid var(--border); padding: 16px; border-radius: var(--radius-lg); background: var(--surface-2); }
+                .mp-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+                .mp-types { display: flex; flex-direction: column; gap: 2px; max-height: min(58vh, 560px); overflow-y: auto; }
+                .mp-type { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-size: 14px; color: var(--text-2); white-space: nowrap; }
+                .mp-type-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+                .mp-type small { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .mp-type:hover { background: #f4f4f2; }
+                .mp-type[aria-pressed='true'] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+                .mp-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+                .mp-list { border: 1px solid var(--border); border-radius: 14px; overflow-y: auto; max-height: min(58vh, 560px); background: var(--surface); }
+                .mp-head, .mp-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px 104px 116px; gap: 12px; align-items: center; padding: 0 16px; }
+                .mp-head { position: sticky; top: 0; z-index: 1; height: 38px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 500; color: var(--text-3); }
+                .mp-row { width: 100%; min-height: 52px; border: 0; border-bottom: 1px solid var(--border-soft); background: transparent; text-align: left; font-family: inherit; font-size: 14px; cursor: pointer; }
+                .mp-row:last-of-type { border-bottom: 0; }
+                .mp-row[aria-selected='true'] { background: var(--surface-hover); box-shadow: inset 3px 0 0 var(--signal); }
+                .mp-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+                .mp-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+                .mp-name > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+                .mp-name b { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .mp-name small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+                .mp-kind { color: var(--text-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .mp-price { color: var(--text-2); }
+                .mp-stock { font-weight: 600; color: var(--success-ink); white-space: nowrap; }
+                .mp-stock[data-state='out'] { color: var(--text-3); font-weight: 500; }
+                .mp-stock[data-state='neg'] { color: var(--danger-ink); }
+                .mp-hint { margin-top: 12px; font-size: 12.5px; color: var(--text-3); }
+                .mp-hint kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-right: 3px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); font: 500 11px var(--font-family); color: var(--text-2); }
+                @media (max-width: 760px) {
                     .mp-top { flex-direction: column; align-items: stretch; }
-                    .mp-board { grid-template-columns: 1fr; }
+                    .mp-body { grid-template-columns: minmax(0, 1fr); }
+                    .mp-types { flex-direction: row; overflow-x: auto; max-height: none; padding-bottom: 2px; }
+                    .mp-type { width: auto; flex-shrink: 0; border: 1px solid var(--border); border-radius: 999px; min-height: 40px; }
+                    .mp-type[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+                    .mp-type[aria-pressed='true'] small { color: rgba(255,255,255,.7); }
+                    .mp-head, .mp-row { grid-template-columns: minmax(0, 1fr) auto; }
+                    .mp-head span:nth-child(2), .mp-head span:nth-child(3), .mp-kind, .mp-price { display: none; }
+                    .mp-list { max-height: 56vh; }
+                    .mp-hint { display: none; }
                 }
             `}</style>
         </Modal>

@@ -12,6 +12,7 @@ import { getAuthUser } from '@/lib/authStorage';
 import { fmtDateTime, fmtNum, fmtTime, localYmd } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
 import { auditDetails, auditSummary, deviceText, errorText } from '@/lib/auditFormat';
+import Select from '@/components/UI/Select';
 
 const isLogin = (row) => row.path === '/auth/login' || row.path === '/auth/pin-login';
 
@@ -87,10 +88,10 @@ export default function AuditLogPage() {
             <div className="log-toolbar">
                 <input type="date" className="ui-input" value={filters.dateFrom} onChange={(e) => setFilter({ dateFrom: e.target.value })} aria-label="Od datuma" />
                 <input type="date" className="ui-input" value={filters.dateTo} onChange={(e) => setFilter({ dateTo: e.target.value })} aria-label="Do datuma" />
-                <select className="ui-input" value={filters.userId} onChange={(e) => setFilter({ userId: e.target.value })} aria-label="Korisnik">
+                <Select className="ui-input" value={filters.userId} onChange={(e) => setFilter({ userId: e.target.value })} aria-label="Korisnik">
                     <option value="">Korisnik: svi</option>
                     {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </select>
+                </Select>
                 <input
                     className="ui-input log-search"
                     value={filters.search}

@@ -688,3 +688,10 @@ model AuditLog {
   @@index([createdAt])
   @@index([userId, createdAt])
 }
+
+// Postavke aplikacije po ključu (npr. moduli u meniju koje uređuje vlasnik)
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

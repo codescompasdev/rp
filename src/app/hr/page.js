@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { workers as initialWorkers, shifts } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -79,8 +80,8 @@ export default function HRPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                         <div><label style={LABEL}>Ime i Prezime *</label><input type="text" style={INPUT} value={workerForm.name} onChange={e => setWorkerForm({ ...workerForm, name: e.target.value })} required /></div>
                         <div><label style={LABEL}>JMBG</label><input type="text" className="font-mono" style={INPUT} value={workerForm.jmbg} onChange={e => setWorkerForm({ ...workerForm, jmbg: e.target.value })} /></div>
-                        <div><label style={LABEL}>Pozicija *</label><select style={INPUT} value={workerForm.role} onChange={e => setWorkerForm({ ...workerForm, role: e.target.value })}><option>Vagar</option><option>Kontrolor Kvaliteta</option><option>Šef Smjene</option><option>Bagerista</option><option>Mehaničar</option><option>Radnik u Preradi</option><option>Portir</option></select></div>
-                        <div><label style={LABEL}>Smjena</label><select style={INPUT} value={workerForm.shift} onChange={e => setWorkerForm({ ...workerForm, shift: e.target.value })}><option>I (06:00-14:00)</option><option>II (14:00-22:00)</option><option>III (22:00-06:00)</option></select></div>
+                        <div><label style={LABEL}>Pozicija *</label><Select style={INPUT} value={workerForm.role} onChange={e => setWorkerForm({ ...workerForm, role: e.target.value })}><option>Vagar</option><option>Kontrolor Kvaliteta</option><option>Šef Smjene</option><option>Bagerista</option><option>Mehaničar</option><option>Radnik u Preradi</option><option>Portir</option></Select></div>
+                        <div><label style={LABEL}>Smjena</label><Select style={INPUT} value={workerForm.shift} onChange={e => setWorkerForm({ ...workerForm, shift: e.target.value })}><option>I (06:00-14:00)</option><option>II (14:00-22:00)</option><option>III (22:00-06:00)</option></Select></div>
                         <div><label style={LABEL}>Istek HTZ Opreme</label><input type="date" className="font-mono" style={INPUT} value={workerForm.htxExpiry} onChange={e => setWorkerForm({ ...workerForm, htxExpiry: e.target.value })} /></div>
                         <div><label style={LABEL}>Istek Ljekarskog</label><input type="date" className="font-mono" style={INPUT} value={workerForm.medicalExpiry} onChange={e => setWorkerForm({ ...workerForm, medicalExpiry: e.target.value })} /></div>
                     </div>
@@ -94,10 +95,10 @@ export default function HRPage() {
             <Modal open={showIncident} onClose={() => setShowIncident(false)} title="🚨 Prijava HSE Incidenta" width={600}>
                 <form onSubmit={handleReportIncident}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                        <div><label style={LABEL}>Tip Incidenta *</label><select style={INPUT} value={incidentForm.type} onChange={e => setIncidentForm({ ...incidentForm, type: e.target.value })}><option>Povreda</option><option>Near-miss</option><option>Kvar Opreme</option><option>Požar</option><option>Ekološki</option></select></div>
-                        <div><label style={LABEL}>Ozbiljnost *</label><select style={INPUT} value={incidentForm.severity} onChange={e => setIncidentForm({ ...incidentForm, severity: e.target.value })}><option>Lakša</option><option>Srednja</option><option>Teška</option></select></div>
-                        <div><label style={LABEL}>Lokacija *</label><select style={INPUT} value={incidentForm.location} onChange={e => setIncidentForm({ ...incidentForm, location: e.target.value })}><option>Šreder #1</option><option>Kapija</option><option>Hala 1</option><option>Hala 2</option><option>Dvorište</option></select></div>
-                        <div><label style={LABEL}>Radnik (Ako Povrijeđen)</label><select style={INPUT} value={incidentForm.worker} onChange={e => setIncidentForm({ ...incidentForm, worker: e.target.value })}><option value="">- Nije primjenjivo -</option>{workersList.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}</select></div>
+                        <div><label style={LABEL}>Tip Incidenta *</label><Select style={INPUT} value={incidentForm.type} onChange={e => setIncidentForm({ ...incidentForm, type: e.target.value })}><option>Povreda</option><option>Near-miss</option><option>Kvar Opreme</option><option>Požar</option><option>Ekološki</option></Select></div>
+                        <div><label style={LABEL}>Ozbiljnost *</label><Select style={INPUT} value={incidentForm.severity} onChange={e => setIncidentForm({ ...incidentForm, severity: e.target.value })}><option>Lakša</option><option>Srednja</option><option>Teška</option></Select></div>
+                        <div><label style={LABEL}>Lokacija *</label><Select style={INPUT} value={incidentForm.location} onChange={e => setIncidentForm({ ...incidentForm, location: e.target.value })}><option>Šreder #1</option><option>Kapija</option><option>Hala 1</option><option>Hala 2</option><option>Dvorište</option></Select></div>
+                        <div><label style={LABEL}>Radnik (Ako Povrijeđen)</label><Select style={INPUT} value={incidentForm.worker} onChange={e => setIncidentForm({ ...incidentForm, worker: e.target.value })}><option value="">- Nije primjenjivo -</option>{workersList.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}</Select></div>
                         <div style={{ gridColumn: 'span 2' }}><label style={LABEL}>Opis Incidenta *</label><textarea style={{ ...INPUT, resize: 'vertical', minHeight: '80px' }} value={incidentForm.desc} onChange={e => setIncidentForm({ ...incidentForm, desc: e.target.value })} required /></div>
                         <div><label style={LABEL}>Foto Dokaz</label><button type="button" style={{ display: 'block', width: '100%', padding: '6px', marginTop: '4px', border: '1px dashed var(--border-color)', background: '#f8fafc', cursor: 'pointer' }}>📷 Dodaj Sliku</button></div>
                         <div><label style={LABEL}>Korektivna Mjera</label><input type="text" style={INPUT} placeholder="Šta je preduzeto?" value={incidentForm.correctiveAction} onChange={e => setIncidentForm({ ...incidentForm, correctiveAction: e.target.value })} /></div>

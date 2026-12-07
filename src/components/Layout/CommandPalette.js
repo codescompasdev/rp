@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CornerDownLeft, Home, Plus, Search } from 'lucide-react';
 import { visibleNavGroups } from './navConfig';
+import { useNavModules } from './useNavModules';
 
 const fold = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'dj');
 
@@ -21,14 +22,15 @@ export default function CommandPalette({ open, onClose, role }) {
     const inputRef = useRef(null);
     const [query, setQuery] = useState('');
     const [index, setIndex] = useState(0);
+    const modules = useNavModules();
 
     const entries = useMemo(() => {
-        const pages = visibleNavGroups(role).flatMap((group) => group.items.map((item) => ({
+        const pages = visibleNavGroups(role, modules).flatMap((group) => group.items.map((item) => ({
             label: item.name, path: item.path, hint: group.title, icon: item.icon, kind: 'Ekrani', keywords: group.title,
         })));
         const actions = ACTIONS.filter((a) => a.roles.includes(role)).map((a) => ({ ...a, hint: 'Radnja', icon: Plus, kind: 'Radnje' }));
-        return [{ label: 'Početna', path: '/', hint: 'Aplikacije i kartice', icon: Home, kind: 'Ekrani', keywords: 'pocetna home' }, ...pages, ...actions];
-    }, [role]);
+        return [{ label: 'Početna', path: '/', hint: 'Sve stranice', icon: Home, kind: 'Ekrani', keywords: 'pocetna home' }, ...pages, ...actions];
+    }, [role, modules]);
 
     const results = useMemo(() => {
         const q = fold(query).trim();

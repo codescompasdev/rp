@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { drivers as initialDrivers, vehicles } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -56,12 +57,12 @@ export default function DriversPage() {
                         <div><label style={LABEL}>JMBG</label><input type="text" className="font-mono" style={INPUT} value={formData.jmbg} onChange={e => setFormData({ ...formData, jmbg: e.target.value })} /></div>
                         <div><label style={LABEL}>Telefon *</label><input type="text" className="font-mono" style={INPUT} placeholder="+387 65 xxx xxx" value={formData.phone} onChange={e => setFormData({ ...formData, phone: e.target.value })} /></div>
                         <div><label style={LABEL}>Adresa</label><input type="text" style={INPUT} value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} /></div>
-                        <div><label style={LABEL}>Kategorija *</label><select style={INPUT} value={formData.license} onChange={e => setFormData({ ...formData, license: e.target.value })}><option>B</option><option>C</option><option>CE</option><option>D</option></select></div>
+                        <div><label style={LABEL}>Kategorija *</label><Select style={INPUT} value={formData.license} onChange={e => setFormData({ ...formData, license: e.target.value })}><option>B</option><option>C</option><option>CE</option><option>D</option></Select></div>
                         <div><label style={LABEL}>Br. Vozačke</label><input type="text" className="font-mono" style={INPUT} value={formData.licenseNo} onChange={e => setFormData({ ...formData, licenseNo: e.target.value })} /></div>
                         <div><label style={LABEL}>Istek Dozvole</label><input type="date" className="font-mono" style={INPUT} value={formData.licenseExpiry} onChange={e => setFormData({ ...formData, licenseExpiry: e.target.value })} /></div>
-                        <div><label style={LABEL}>ADR Dozvola</label><select style={INPUT} value={formData.adr} onChange={e => setFormData({ ...formData, adr: e.target.value })}><option>NE</option><option>DA - Klasa 1-9</option></select></div>
+                        <div><label style={LABEL}>ADR Dozvola</label><Select style={INPUT} value={formData.adr} onChange={e => setFormData({ ...formData, adr: e.target.value })}><option>NE</option><option>DA - Klasa 1-9</option></Select></div>
                         <div><label style={LABEL}>Ljekarski (Istek)</label><input type="date" className="font-mono" style={INPUT} value={formData.medicalExpiry} onChange={e => setFormData({ ...formData, medicalExpiry: e.target.value })} /></div>
-                        <div><label style={LABEL}>Dodjeljeno Vozilo</label><select style={INPUT} value={formData.vehicle} onChange={e => setFormData({ ...formData, vehicle: e.target.value })}><option value="">- Nije dodjeljen -</option>{vehicles.map(v => <option key={v.id} value={v.plate}>{v.plate} ({v.brand})</option>)}</select></div>
+                        <div><label style={LABEL}>Dodjeljeno Vozilo</label><Select style={INPUT} value={formData.vehicle} onChange={e => setFormData({ ...formData, vehicle: e.target.value })}><option value="">- Nije dodjeljen -</option>{vehicles.map(v => <option key={v.id} value={v.plate}>{v.plate} ({v.brand})</option>)}</Select></div>
                     </div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
                         <button type="button" onClick={() => setShowNew(false)} style={{ padding: '8px 20px', background: '#f1f5f9', border: '1px solid var(--border-color)', cursor: 'pointer' }}>ODUSTANI</button>

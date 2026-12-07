@@ -37,6 +37,7 @@ import { getAuthUser } from '@/lib/authStorage';
 import api from '@/lib/api';
 import { displayCode, formatPickedMaterial, materialType, normalizeApiList, resolveBackendMaterial, toPickedMaterial } from '@/lib/materialsAdapter';
 import MetalArt, { metalPalette } from '@/components/UI/MetalArt';
+import Select from '@/components/UI/Select';
 
 // poruke servisa vage su na engleskom; radnici ih vide na našem
 const SIGNAL_TEXT = {
@@ -1581,7 +1582,7 @@ export default function GatePage() {
                                     </div>
                                 </Field>
                                 <Field label={`Narudžba (opciono) — ${isOutboundFlow ? 'prodaja' : 'nabavka'}`}>
-                                    <select
+                                    <Select
                                         className="ui-input lg"
                                         value={selectedContractId || ''}
                                         disabled={contractLocked}
@@ -1591,11 +1592,11 @@ export default function GatePage() {
                                         {contractOptions.map((c) => (
                                             <option key={c.id} value={c.id}>{contractLabel(c)}</option>
                                         ))}
-                                    </select>
+                                    </Select>
                                 </Field>
                                 {selectedContract && contractItems.length > 1 && (
                                     <Field label="Materijal sa narudžbe" span="all">
-                                        <select
+                                        <Select
                                             className="ui-input lg"
                                             value={currentMaterialId || ''}
                                             disabled={contractLocked}
@@ -1608,7 +1609,7 @@ export default function GatePage() {
                                                     : '';
                                                 return <option key={i.id} value={i.materialId}>{materialLabel(i.material)}{rem}</option>;
                                             })}
-                                        </select>
+                                        </Select>
                                     </Field>
                                 )}
 
@@ -1908,19 +1909,19 @@ export default function GatePage() {
                     </Field>
                     {activeTicket?.type !== 'OUT' && (
                         <Field label="LOT dodjela (skladište)">
-                            <select className="ui-input" value={closeLocation} onChange={(e) => setCloseLocation(e.target.value)}>
+                            <Select className="ui-input" value={closeLocation} onChange={(e) => setCloseLocation(e.target.value)}>
                                 <option>Otvoreni lager C</option>
                                 <option>Hala 1 - Sektor A</option>
                                 <option>Hala 2 - Sektor D</option>
-                            </select>
+                            </Select>
                         </Field>
                     )}
                     {activeTicket?.type === 'OUT' && (
                         <Field label="Materijal za sljedeće OUT vaganje">
-                            <select className="ui-input" value={nextOutboundMaterialId} onChange={(e) => setNextOutboundMaterialId(e.target.value)}>
+                            <Select className="ui-input" value={nextOutboundMaterialId} onChange={(e) => setNextOutboundMaterialId(e.target.value)}>
                                 <option value="">- Materijal -</option>
                                 {materials.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
-                            </select>
+                            </Select>
                         </Field>
                     )}
                     <label className="row" style={{ gap: 8, cursor: 'pointer' }}>

@@ -1,5 +1,6 @@
 import Field from '@/components/UI/Field';
 import { BONITET_OPTIONS, SUPPLIER_TYPES } from '@/lib/suppliers';
+import Select from '@/components/UI/Select';
 
 export default function SupplierFormFields({ form, setForm }) {
     const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
@@ -15,15 +16,15 @@ export default function SupplierFormFields({ form, setForm }) {
                         <input className="ui-input font-code" placeholder="4218109230004" value={form.jib} onChange={(e) => update({ jib: e.target.value })} />
                     </Field>
                     <Field label="Tip partnera">
-                        <select className="ui-input" value={form.type} onChange={(e) => update({ type: e.target.value })}>
+                        <Select className="ui-input" value={form.type} onChange={(e) => update({ type: e.target.value })}>
                             {SUPPLIER_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                        </select>
+                        </Select>
                     </Field>
                     <Field label="PDV obveznik">
-                        <select className="ui-input" value={form.pdv ? 'DA' : 'NE'} onChange={(e) => update({ pdv: e.target.value === 'DA' })}>
+                        <Select className="ui-input" value={form.pdv ? 'DA' : 'NE'} onChange={(e) => update({ pdv: e.target.value === 'DA' })}>
                             <option value="DA">Da</option>
                             <option value="NE">Ne</option>
-                        </select>
+                        </Select>
                     </Field>
                 </div>
             </section>
@@ -48,9 +49,9 @@ export default function SupplierFormFields({ form, setForm }) {
                 <div className="ui-section-title">Bonitet i uslovi</div>
                 <div className="ui-form-grid">
                     <Field label="Bonitet">
-                        <select className="ui-input" value={form.bonitet} onChange={(e) => update({ bonitet: e.target.value })}>
+                        <Select className="ui-input" value={form.bonitet} onChange={(e) => update({ bonitet: e.target.value })}>
                             {BONITET_OPTIONS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-                        </select>
+                        </Select>
                     </Field>
                     <Field label="Rok plaćanja (dana)">
                         <input type="number" min="0" className="ui-input font-mono" value={form.paymentDays} onChange={(e) => update({ paymentDays: e.target.value })} />

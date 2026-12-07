@@ -1,12 +1,13 @@
 'use client';
 import { customers } from '@/lib/demoData';
+import Select from '@/components/UI/Select';
 
 export default function ReceivablesPage() {
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', height: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <h2 style={{ fontSize: '14px', textTransform: 'uppercase' }}>Potraživanja od Kupaca (AR)</h2>
-                <select style={{ padding: '6px' }}><option>Svi Kupci</option><option>Blokirani</option></select>
+                <Select style={{ padding: '6px' }}><option>Svi Kupci</option><option>Blokirani</option></Select>
             </div>
             <div className="scada-panel" style={{ flex: 1, overflow: 'auto' }}>
                 <table>

@@ -4,6 +4,7 @@ import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import api from '@/lib/api';
 import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -127,7 +128,7 @@ export default function ProductionPage() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                         <div><label style={LABEL}>LOT (Skeniraj)</label><input type="text" className="font-mono" style={INPUT} placeholder="LOT-26-XXXX" value={formData.lot} onChange={e => setFormData({ ...formData, lot: e.target.value })} /></div>
                         <div><label style={LABEL}>Ulazni materijal *</label><button type="button" style={{ ...INPUT, textAlign: 'left', cursor: 'pointer' }} onClick={() => setMaterialPickerOpen(true)}>{selectedMaterial ? formatPickedMaterial(selectedMaterial) : 'Odaberi materijal...'}</button></div>
-                        <div><label style={LABEL}>Mašina *</label><select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1 (Heavy)</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Presa (Baling)</option></select></div>
+                        <div><label style={LABEL}>Mašina *</label><Select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1 (Heavy)</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Presa (Baling)</option></Select></div>
                         <div><label style={LABEL}>Količina za Preradu (KG) *</label><input type="number" className="font-mono" style={INPUT} value={formData.qtyKg} onChange={e => setFormData({ ...formData, qtyKg: e.target.value })} required /></div>
                         <div>
                             <label style={{ ...LABEL, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -145,8 +146,8 @@ export default function ProductionPage() {
                                 <div><label style={LABEL}>Izlazna količina (KG) *</label><input type="number" className="font-mono" style={INPUT} value={formData.outputQtyKg} onChange={e => setFormData({ ...formData, outputQtyKg: e.target.value })} required /></div>
                             </>
                         )}
-                        <div><label style={LABEL}>Prioritet</label><select style={INPUT} value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value })}><option>Normalan</option><option>Hitan</option></select></div>
-                        <div><label style={LABEL}>Šef Smjene</label><select style={INPUT} value={formData.supervisor} onChange={e => setFormData({ ...formData, supervisor: e.target.value })}><option value="">Auto (Trenutna)</option></select></div>
+                        <div><label style={LABEL}>Prioritet</label><Select style={INPUT} value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value })}><option>Normalan</option><option>Hitan</option></Select></div>
+                        <div><label style={LABEL}>Šef Smjene</label><Select style={INPUT} value={formData.supervisor} onChange={e => setFormData({ ...formData, supervisor: e.target.value })}><option value="">Auto (Trenutna)</option></Select></div>
                     </div>
                     <div style={{ marginTop: '12px', padding: '8px', background: '#fffbeb', border: '1px solid #f59e0b', fontSize: '11px' }}>⚠️ LOT će biti razdužen sa stanja. Maseni bilans se automatski prati.</div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>

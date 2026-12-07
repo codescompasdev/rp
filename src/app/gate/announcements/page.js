@@ -12,6 +12,7 @@ import { Badge, StatusBadge } from '@/components/UI/Badge';
 import api from '@/lib/api';
 import { fmtDate, fmtDayShort, fmtKg, fmtLongDate, fmtWeight, localYmd } from '@/lib/format';
 import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 const WEEK_DAYS = ['Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub', 'Ned'];
 const arrivals = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'dolazak' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'dolaska' : 'dolazaka');
@@ -324,10 +325,10 @@ export default function AnnouncementsPage() {
                             </Field>
                         </div>
                         <Field label="Narudžba (opciono)">
-                            <select className="ui-input" value={formData.contract} onChange={(e) => setFormData({ ...formData, contract: e.target.value })}>
+                            <Select className="ui-input" value={formData.contract} onChange={(e) => setFormData({ ...formData, contract: e.target.value })}>
                                 <option value="">Bez narudžbe</option>
                                 {contractChoices(formData.contract).map((contract) => <option key={contract.id} value={contract.id}>{contract.code || contract.id} — {contract.supplier?.name || '-'}</option>)}
-                            </select>
+                            </Select>
                         </Field>
                         {formError && <Alert tone="danger">{formError}</Alert>}
                         <Button type="submit" size="lg" block disabled={loading}>{loading ? 'Čuvanje...' : 'Sačuvaj najavu'}</Button>
@@ -351,15 +352,15 @@ export default function AnnouncementsPage() {
                     <form onSubmit={handleSaveEdit}>
                         <div className="ui-form-grid">
                             <Field label="Dobavljač">
-                                <select className="ui-input" value={formData.supplierId} onChange={(e) => setFormData({ ...formData, supplierId: e.target.value })}>
+                                <Select className="ui-input" value={formData.supplierId} onChange={(e) => setFormData({ ...formData, supplierId: e.target.value })}>
                                     {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                                </select>
+                                </Select>
                             </Field>
                             <Field label="Narudžba">
-                                <select className="ui-input" value={formData.contract} onChange={(e) => setFormData({ ...formData, contract: e.target.value })}>
+                                <Select className="ui-input" value={formData.contract} onChange={(e) => setFormData({ ...formData, contract: e.target.value })}>
                                     <option value="">- Spot (bez narudžbe) -</option>
                                     {contractChoices(formData.contract).map((contract) => <option key={contract.id} value={contract.id}>{contract.code || contract.id} — {contract.supplier?.name || '-'}</option>)}
-                                </select>
+                                </Select>
                             </Field>
                             <Field label="Očekivana količina (kg)">
                                 <input type="number" min="0" className="ui-input font-mono" value={formData.expectedKg} onChange={(e) => setFormData({ ...formData, expectedKg: e.target.value })} />

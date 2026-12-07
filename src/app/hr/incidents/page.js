@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -68,25 +69,25 @@ export default function IncidentsPage() {
             <Modal open={showNew} onClose={() => setShowNew(false)} title="Prijavi HSE Incident" width={600}>
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                        <div><label style={LABEL}>Tip Incidenta *</label><select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}>
+                        <div><label style={LABEL}>Tip Incidenta *</label><Select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}>
                             <option value="Povreda">Povreda</option>
                             <option value="Near-miss">Near-miss</option>
                             <option value="Kvar Opreme">Kvar Opreme</option>
                             <option value="Požar">Požar</option>
                             <option value="Ekološki">Ekološki</option>
-                        </select></div>
-                        <div><label style={LABEL}>Ozbiljnost *</label><select style={INPUT} value={formData.severity} onChange={e => setFormData({ ...formData, severity: e.target.value })}>
+                        </Select></div>
+                        <div><label style={LABEL}>Ozbiljnost *</label><Select style={INPUT} value={formData.severity} onChange={e => setFormData({ ...formData, severity: e.target.value })}>
                             <option value="Lakša">Lakša</option>
                             <option value="Srednja">Srednja</option>
                             <option value="Teška">Teška</option>
-                        </select></div>
-                        <div><label style={LABEL}>Lokacija *</label><select style={INPUT} value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })}>
+                        </Select></div>
+                        <div><label style={LABEL}>Lokacija *</label><Select style={INPUT} value={formData.location} onChange={e => setFormData({ ...formData, location: e.target.value })}>
                             <option value="Šreder #1">Šreder #1</option>
                             <option value="Kapija">Kapija</option>
                             <option value="Hala 1">Hala 1</option>
                             <option value="Hala 2">Hala 2</option>
                             <option value="Dvorište">Dvorište</option>
-                        </select></div>
+                        </Select></div>
                         <div><label style={LABEL}>Radnik (Ako Povrijeđen)</label><input type="text" style={INPUT} value={formData.worker} onChange={e => setFormData({ ...formData, worker: e.target.value })} placeholder="- Nije primjenjivo -" /></div>
                         <div style={{ gridColumn: 'span 2' }}><label style={LABEL}>Opis Incidenta *</label><textarea style={{ ...INPUT, minHeight: '80px', resize: 'vertical' }} value={formData.desc} onChange={e => setFormData({ ...formData, desc: e.target.value })} required /></div>
                         <div style={{ gridColumn: 'span 2' }}><label style={LABEL}>Korektivna Mjera</label><input type="text" style={INPUT} value={formData.correctiveAction} onChange={e => setFormData({ ...formData, correctiveAction: e.target.value })} placeholder="Šta je preduzeto?" /></div>

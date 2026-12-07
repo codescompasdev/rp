@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { maintenanceOrders as initialOrders } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -51,11 +52,11 @@ export default function MaintenancePage() {
             <Modal open={showNew} onClose={() => setShowNew(false)} title="Novi Nalog za Održavanje">
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                        <div><label style={LABEL}>Mašina *</label><select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Vaga Ulazna</option><option>Bager CAT 320</option></select></div>
-                        <div><label style={LABEL}>Tip *</label><select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Preventivni</option><option>Korektivni (Kvar)</option><option>Kalibracija</option></select></div>
-                        <div><label style={LABEL}>Prioritet *</label><select style={INPUT} value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value })}><option>Srednji</option><option>Visok</option><option>Kritičan</option></select></div>
+                        <div><label style={LABEL}>Mašina *</label><Select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Vaga Ulazna</option><option>Bager CAT 320</option></Select></div>
+                        <div><label style={LABEL}>Tip *</label><Select style={INPUT} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}><option>Preventivni</option><option>Korektivni (Kvar)</option><option>Kalibracija</option></Select></div>
+                        <div><label style={LABEL}>Prioritet *</label><Select style={INPUT} value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value })}><option>Srednji</option><option>Visok</option><option>Kritičan</option></Select></div>
                         <div><label style={LABEL}>Zakazano Za</label><input type="date" className="font-mono" style={INPUT} value={formData.scheduled} onChange={e => setFormData({ ...formData, scheduled: e.target.value })} /></div>
-                        <div><label style={LABEL}>Zadužen</label><select style={INPUT} value={formData.assignedTo} onChange={e => setFormData({ ...formData, assignedTo: e.target.value })}><option>Petar Lukić</option><option>Eksterni Servis</option></select></div>
+                        <div><label style={LABEL}>Zadužen</label><Select style={INPUT} value={formData.assignedTo} onChange={e => setFormData({ ...formData, assignedTo: e.target.value })}><option>Petar Lukić</option><option>Eksterni Servis</option></Select></div>
                         <div><label style={LABEL}>Zadatak</label><input type="text" style={INPUT} placeholder="npr. Zamjena noževa" value={formData.task} onChange={e => setFormData({ ...formData, task: e.target.value })} /></div>
                         <div style={{ gridColumn: 'span 2' }}><label style={LABEL}>Opis</label><textarea style={{ ...INPUT, resize: 'vertical', minHeight: '60px' }} value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} /></div>
                     </div>

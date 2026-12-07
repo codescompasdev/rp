@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { spareParts as initialParts } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -55,7 +56,7 @@ export default function SparePartsPage() {
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                         <div><label style={LABEL}>Naziv *</label><input type="text" style={INPUT} placeholder="npr. Noževi Šreder (Set)" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required /></div>
-                        <div><label style={LABEL}>Mašina</label><select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1</option><option>Hidraulične Makaze</option><option>Vaga</option></select></div>
+                        <div><label style={LABEL}>Mašina</label><Select style={INPUT} value={formData.machine} onChange={e => setFormData({ ...formData, machine: e.target.value })}><option>Šreder #1</option><option>Hidraulične Makaze</option><option>Vaga</option></Select></div>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                             <div><label style={LABEL}>Na Stanju *</label><input type="number" className="font-mono" style={INPUT} value={formData.stockQty} onChange={e => setFormData({ ...formData, stockQty: e.target.value })} /></div>
                             <div><label style={LABEL}>Min. Zaliha *</label><input type="number" className="font-mono" style={INPUT} value={formData.minQty} onChange={e => setFormData({ ...formData, minQty: e.target.value })} /></div>

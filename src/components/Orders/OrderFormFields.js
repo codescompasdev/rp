@@ -5,6 +5,7 @@ import Field from '@/components/UI/Field';
 import Button from '@/components/UI/Button';
 import Alert from '@/components/UI/Alert';
 import { ORDER_STATUSES } from '@/lib/orders';
+import Select from '@/components/UI/Select';
 
 /**
  * Polja forme narudžbe — dijele ih modal na listi narudžbi i stranica "Nova narudžba".
@@ -90,10 +91,10 @@ export default function OrderFormFields({
                 <div className="ui-section-title">Roba i količina</div>
                 <div className="ui-form-grid">
                     <Field label="Način zadavanja količine">
-                        <select className="ui-input" value={form.qtyMode} onChange={(e) => update({ qtyMode: e.target.value })}>
+                        <Select className="ui-input" value={form.qtyMode} onChange={(e) => update({ qtyMode: e.target.value })}>
                             <option value="PER_MATERIAL">Količina po materijalu</option>
                             <option value="TOTAL">Ukupna količina cijele narudžbe</option>
-                        </select>
+                        </Select>
                     </Field>
                     {form.qtyMode === 'TOTAL' ? (
                         <Field label="Ukupno (t)" required>
@@ -149,10 +150,10 @@ export default function OrderFormFields({
                 <div className="ui-section-title">Cijena i isporuka</div>
                 <div className="ui-form-grid">
                     <Field label="Formula cijene" required>
-                        <select className="ui-input" value={form.formula} onChange={(e) => update({ formula: e.target.value })}>
+                        <Select className="ui-input" value={form.formula} onChange={(e) => update({ formula: e.target.value })}>
                             <option value="LME">LME Cash Settlement − X%</option>
                             <option value="Fiksno">Fiksna cijena (KM/kg)</option>
-                        </select>
+                        </Select>
                     </Field>
                     <Field label={form.formula === 'LME' ? 'Odbitak (%)' : 'Cijena (KM/kg)'}>
                         <input type="text" className="ui-input font-mono" placeholder={form.formula === 'LME' ? '15' : '0.30'} value={form.formulaValue} onChange={(e) => update({ formulaValue: e.target.value })} />
@@ -171,9 +172,9 @@ export default function OrderFormFields({
                     </Field>
                     {isEdit && (
                         <Field label="Status">
-                            <select className="ui-input" value={form.status} onChange={(e) => update({ status: e.target.value })}>
+                            <Select className="ui-input" value={form.status} onChange={(e) => update({ status: e.target.value })}>
                                 {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                            </select>
+                            </Select>
                         </Field>
                     )}
                 </div>

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { warehouseZones } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL_STYLE = { fontSize: '11px', fontWeight: 700 };
 const INPUT_STYLE = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -83,15 +84,15 @@ export default function InventoryCheckPage() {
             <Modal open={showNew} onClose={() => setShowNew(false)} title="Nova Inventura" width={500}>
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                        <div><label style={LABEL_STYLE}>Zona *</label><select style={INPUT_STYLE} value={formData.zone} onChange={e => setFormData({ ...formData, zone: e.target.value })} required>
+                        <div><label style={LABEL_STYLE}>Zona *</label><Select style={INPUT_STYLE} value={formData.zone} onChange={e => setFormData({ ...formData, zone: e.target.value })} required>
                             <option value="">Odaberi zonu</option>
                             <option value="SVE ZONE">SVE ZONE</option>
                             {warehouseZones.map(z => <option key={z.zone} value={z.zone}>{z.zone}</option>)}
-                        </select></div>
-                        <div><label style={LABEL_STYLE}>Tip Inventure</label><select style={INPUT_STYLE} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}>
+                        </Select></div>
+                        <div><label style={LABEL_STYLE}>Tip Inventure</label><Select style={INPUT_STYLE} value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value })}>
                             <option value="Parcijalna">Parcijalna</option>
                             <option value="Godišnja">Godišnja</option>
-                        </select></div>
+                        </Select></div>
                     </div>
                     <div style={{ marginTop: '12px', padding: '8px', background: '#eef2ff', border: '1px solid var(--primary-color)', fontSize: '11px' }}>ℹ️ Nova inventura će biti kreirana. Popis materijala po zoni možete unijeti u sljedećem koraku.</div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>

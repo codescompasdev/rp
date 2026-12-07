@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import api from '@/lib/api';
 import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 export default function NewWorkOrderPage() {
     const [materials, setMaterials] = useState([]);
@@ -52,8 +53,8 @@ export default function NewWorkOrderPage() {
             <div className="scada-panel">
                 <div className="scada-header" style={{ background: '#475569' }}>RESURSI & MAŠINA</div>
                 <div style={{ padding: '16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Mašina *</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }} value={form.machine} onChange={(e) => setForm((prev) => ({ ...prev, machine: e.target.value }))}><option>Šreder #1 (Heavy)</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Aligator Makaze</option><option>Presa (Baling)</option></select></div>
-                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Prioritet</label><select style={{ width: '100%', padding: '6px', marginTop: '4px' }} value={form.priority} onChange={(e) => setForm((prev) => ({ ...prev, priority: e.target.value }))}><option>Normalan</option><option>Hitan</option></select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Mašina *</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }} value={form.machine} onChange={(e) => setForm((prev) => ({ ...prev, machine: e.target.value }))}><option>Šreder #1 (Heavy)</option><option>Hidraulične Makaze</option><option>Bakar Granulator</option><option>Aligator Makaze</option><option>Presa (Baling)</option></Select></div>
+                    <div><label style={{ fontSize: '11px', fontWeight: 700 }}>Prioritet</label><Select style={{ width: '100%', padding: '6px', marginTop: '4px' }} value={form.priority} onChange={(e) => setForm((prev) => ({ ...prev, priority: e.target.value }))}><option>Normalan</option><option>Hitan</option></Select></div>
                     <div style={{ gridColumn: '1 / -1' }}><label style={{ fontSize: '11px', fontWeight: 700 }}>Napomena</label><textarea style={{ width: '100%', padding: '6px', marginTop: '4px', resize: 'vertical', minHeight: '60px' }} placeholder="npr. Pažnja: materijal sadrži zatvorene posude" value={form.note} onChange={(e) => setForm((prev) => ({ ...prev, note: e.target.value }))}></textarea></div>
                 </div>
             </div>

@@ -5,20 +5,18 @@ import { ClipboardList, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import Modal from '@/components/UI/Modal';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import PageHeader from '@/components/UI/PageHeader';
-import Card from '@/components/UI/Card';
 import StatCard from '@/components/UI/StatCard';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Segmented from '@/components/UI/Segmented';
 import SearchInput from '@/components/UI/SearchInput';
 import EmptyState from '@/components/UI/EmptyState';
-import ProgressBar from '@/components/UI/ProgressBar';
 import Alert from '@/components/UI/Alert';
 import { Badge, StatusBadge } from '@/components/UI/Badge';
 import OrderFormFields from '@/components/Orders/OrderFormFields';
 import api from '@/lib/api';
 import { fmtDate, fmtDateTime, fmtNum, fmtTime, fmtTons, kgToTonsInput, localYmd, toNum, tonsToKg } from '@/lib/format';
-import { formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import { displayCode, formatPickedMaterial, normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
 import {
     buildFormula,
     formulaLabel,
@@ -32,6 +30,7 @@ import {
     parseFormula,
     PAYMENT_TERMS,
 } from '@/lib/orders';
+import Select from '@/components/UI/Select';
 
 const EMPTY_FORM = {
     direction: 'BUY',
@@ -498,9 +497,9 @@ export default function ContractsPage() {
                 <section className="ui-card ord-list">
                     <div className="ord-tools">
                         <Segmented options={DIRECTION_FILTERS} value={filterDir} onChange={setFilterDir} ariaLabel="Vrsta narudžbe" />
-                        <select className="ui-input ord-status" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Status">
+                        <Select className="ui-input ord-status" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Status">
                             {STATUS_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                        </select>
+                        </Select>
                         <input className="ui-input ord-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Broj, partner ili materijal" aria-label="Pretraga narudžbi" />
                     </div>
                     {listLoading ? (
@@ -548,157 +547,133 @@ export default function ContractsPage() {
                         <div className="muted" style={{ padding: 22 }}>Odaberi narudžbu iz liste da vidiš ispunjenost i knjiženja.</div>
                     ) : (
                         <div className="ord-detail-body">
-                            <div className="row-between" style={{ alignItems: 'flex-start', gap: 12 }}>
-                                <div style={{ minWidth: 0 }}>
-                                    <h2 className="ord-detail-title">{detailContract.code}</h2>
-                                    <div className="muted" style={{ fontSize: 13.5 }}>{orderPartnerName(detailContract) || '-'} · {detailContract.direction === 'SELL' ? 'prodaja (vaganje IZLAZ)' : 'nabavka (vaganje ULAZ)'}</div>
-                                </div>
-                                <Button variant="secondary" size="sm" icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi</Button>
-                            </div>
-                    <div className="stack" style={{ gap: 20 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                            <DirectionBadge contract={detailContract} />
-                            <StatusBadge status={detailContract.status} />
-                            <Badge tone="outline">{detailContract.qtyMode === 'TOTAL' ? 'Ukupna količina' : 'Količina po materijalu'}</Badge>
-                        </div>
-
-                        <div className="ui-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-                            {[
-                                ['Period', detailContract.period || '-'],
-                                ['Početak', fmtDate(detailContract.startDate)],
-                                ['Kraj', fmtDate(detailContract.endDate)],
-                                ['Formula', formulaLabel(detailContract.formula)],
-                                ['Paritet', PAYMENT_TERMS.find((t) => t.value === detailContract.paymentTerms)?.label || detailContract.paymentTerms || '-'],
-                                ['Tolerancija', `${fmtNum(detailTolerance, 2)}%`],
-                            ].map(([label, value]) => (
-                                <div key={label}>
-                                    <div className="ui-label" style={{ color: 'var(--text-3)', fontWeight: 500 }}>{label}</div>
-                                    <div style={{ fontWeight: 600, marginTop: 2 }}>{value}</div>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="ui-card" style={{ padding: 16, background: 'var(--surface-2)' }}>
-                            <ProgressBar
-                                size="lg"
-                                label="Ukupna ispunjenost"
-                                valueText={detailPlanned > 0 ? `${fmtNum((orderDoneKg(detailContract) / detailPlanned) * 100)}%` : '-'}
-                                value={orderDoneKg(detailContract)}
-                                max={detailPlanned}
-                                tolerancePct={detailTolerance}
-                                footLeft={`Ispunjeno ${fmtTons(orderDoneKg(detailContract))} od ${fmtTons(detailPlanned)}`}
-                                footRight={`Preostalo ${fmtTons(orderRemainingKg(detailContract))}`}
-                            />
-                            {detailContract.qtyMode !== 'TOTAL' && detailLines.length > 0 && (
-                                <div className="stack" style={{ gap: 14, marginTop: 18 }}>
-                                    {detailLines.map((l) => {
-                                        const rem = lineRemainingKg(l);
-                                        return (
-                                            <ProgressBar
-                                                key={l.id || l.materialId}
-                                                label={`${l.material?.code || '-'} · ${l.material?.name || ''}`}
-                                                valueText={tonsPair(l.doneKg, l.qtyKg)}
-                                                value={l.doneKg}
-                                                max={l.qtyKg}
-                                                tolerancePct={detailTolerance}
-                                                footRight={rem !== null ? `preostalo ${fmtTons(Math.max(0, rem))}` : ''}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            )}
-                            {detailContract.qtyMode === 'TOTAL' && detailLines.length > 0 && (
-                                <div style={{ marginTop: 14, display: 'grid', gap: 6 }}>
-                                    {detailLines.map((l) => (
-                                        <div key={l.id || l.materialId} className="row-between" style={{ fontSize: 12.5 }}>
-                                            <span>{l.material?.code || '-'} · {l.material?.name || ''}</span>
-                                            <b className="font-mono">{fmtTons(l.doneKg)}</b>
+                            {(() => {
+                                const done = orderDoneKg(detailContract);
+                                const pct = detailPlanned > 0 ? Math.round((done / detailPlanned) * 100) : 0;
+                                const dirColor = detailIsSell ? 'var(--out)' : 'var(--in)';
+                                const isTotal = detailContract.qtyMode === 'TOTAL';
+                                return (
+                                    <>
+                                        <div className="ord-doc">
+                                            <div className="ord-doc-top">
+                                                <span className="ord-doc-tag">{detailIsSell ? 'Prodaja · vaganje izlaz' : 'Nabavka · vaganje ulaz'}</span>
+                                                <StatusBadge status={detailContract.status} />
+                                            </div>
+                                            <h2 className="ord-doc-code">{detailContract.code}</h2>
+                                            <div className="ord-doc-partner">{orderPartnerName(detailContract) || '-'}</div>
+                                            <div className="ord-doc-fill">
+                                                <div className="ord-doc-pct">{detailPlanned > 0 ? pct : '—'}<small>%</small></div>
+                                                <div className="ord-doc-fill-text">
+                                                    <span>Ispunjeno <b>{fmtTons(done)}</b> od {fmtTons(detailPlanned)}</span>
+                                                    <span>Preostalo <b>{fmtTons(orderRemainingKg(detailContract))}</b></span>
+                                                </div>
+                                            </div>
+                                            <div className="ord-doc-track"><i style={{ width: `${Math.min(100, pct)}%`, background: dirColor }} /></div>
                                         </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
 
-                        <div>
-                            <div className="row-between" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-                                <div>
-                                    <div className="ui-section-title" style={{ marginBottom: 2 }}>Transakcije na narudžbi</div>
-                                    <div className="muted" style={{ fontSize: 12 }}>
-                                        Vaganja {fmtTons(history.totals.weighing)} · Ručno {fmtTons(history.totals.manual)}
-                                    </div>
-                                </div>
-                                <Button variant="soft" size="sm" icon={Plus} onClick={openTxForm}>Ručna transakcija</Button>
-                            </div>
-                            {detailError && <Alert tone="danger" onClose={() => setDetailError('')}>{detailError}</Alert>}
-                            {detailLoading ? (
-                                <div className="ui-skeleton" style={{ height: 60 }} />
-                            ) : history.rows.length === 0 ? (
-                                <div className="muted" style={{ fontSize: 12.5 }}>Još nema vaganja ni ručnih unosa na ovoj narudžbi.</div>
-                            ) : (
-                                <div className="ui-card" style={{ overflow: 'hidden' }}>
-                                    <div className="ui-table-wrap" style={{ maxHeight: 320 }}>
-                                        <table>
-                                            <thead>
-                                                <tr>
-                                                    <th>Datum</th>
-                                                    <th>Vrsta</th>
-                                                    <th>Dokument</th>
-                                                    <th>Materijal</th>
-                                                    <th className="num">Količina</th>
-                                                    <th>Status</th>
-                                                    <th style={{ width: 44 }} />
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {history.rows.map((r) => (
-                                                    <tr key={r.key} style={{ opacity: r.counts ? 1 : 0.55 }}>
-                                                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.date)}</td>
-                                                        <td>{r.kind === 'weighing' ? <Badge tone="info">Vaganje</Badge> : <Badge tone="orange">Ručno</Badge>}</td>
-                                                        <td>
-                                                            {r.kind === 'weighing' ? (
+                                        <div className="ord-actions">
+                                            <Button icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi narudžbu</Button>
+                                            <Button variant="secondary" icon={Plus} onClick={openTxForm}>Ručni unos</Button>
+                                            <Button variant="ghost" icon={Trash2} aria-label="Obriši narudžbu" title="Obriši narudžbu" onClick={() => handleDelete(detailContract)} />
+                                        </div>
+
+                                        <dl className="ord-spec">
+                                            {[
+                                                ['Period', detailContract.period || '-'],
+                                                ['Početak', fmtDate(detailContract.startDate)],
+                                                ['Kraj', fmtDate(detailContract.endDate)],
+                                                ['Formula', formulaLabel(detailContract.formula)],
+                                                ['Paritet', PAYMENT_TERMS.find((t) => t.value === detailContract.paymentTerms)?.label || detailContract.paymentTerms || '-'],
+                                                ['Tolerancija', `±${fmtNum(detailTolerance, 2)}%`],
+                                            ].map(([label, value]) => (
+                                                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                                            ))}
+                                        </dl>
+
+                                        <section>
+                                            <div className="ord-sec-head">
+                                                <span className="pt-label" style={{ margin: 0 }}>Materijali</span>
+                                                <span className="muted" style={{ fontSize: 12.5 }}>{isTotal ? 'ukupna količina za sve' : 'količina po materijalu'}</span>
+                                            </div>
+                                            <div className="ord-lines">
+                                                {detailLines.length === 0 && <div className="muted" style={{ fontSize: 13 }}>Nema materijala na narudžbi.</div>}
+                                                {detailLines.map((l) => {
+                                                    const planned = toNum(l.qtyKg);
+                                                    const linePct = planned > 0 ? Math.min(100, (toNum(l.doneKg) / planned) * 100) : 0;
+                                                    const rem = lineRemainingKg(l);
+                                                    const code = displayCode(l.material?.code);
+                                                    return (
+                                                        <div key={l.id || l.materialId} className="ord-line">
+                                                            <div className="ord-line-top">
+                                                                <span className="ord-line-name"><b>{l.material?.name || '-'}</b>{code && <small>{code}</small>}</span>
+                                                                <span className="num">{isTotal ? fmtTons(l.doneKg) : tonsPair(l.doneKg, l.qtyKg)}</span>
+                                                            </div>
+                                                            {!isTotal && (
                                                                 <>
-                                                                    <Link href={`/gate/${r.source.id}`} className="font-code" style={{ color: 'var(--primary-ink)', fontSize: 12 }}>{r.source.code}</Link>
-                                                                    <div className="muted" style={{ fontSize: 11.5 }}>{r.source.plate || '-'}</div>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <div style={{ fontSize: 12.5 }}>{r.source.note || '-'}</div>
-                                                                    {r.source.createdByName && <div className="muted" style={{ fontSize: 11.5 }}>Unio: {r.source.createdByName}</div>}
+                                                                    <div className="ord-line-track"><i style={{ width: `${linePct}%`, background: dirColor }} /></div>
+                                                                    {rem !== null && <div className="ord-line-rem">preostalo {fmtTons(Math.max(0, rem))}</div>}
                                                                 </>
                                                             )}
-                                                        </td>
-                                                        <td>{r.material ? `${r.material.code || '-'} · ${r.material.name || ''}` : <span className="muted">cijela narudžba</span>}</td>
-                                                        <td className="num" style={{ fontWeight: 600, textDecoration: r.counts ? 'none' : 'line-through' }}>{fmtTons(r.qtyKg)}</td>
-                                                        <td><StatusBadge status={r.status} /></td>
-                                                        <td>
-                                                            {r.kind === 'manual' && r.counts && (
-                                                                <Button variant="ghost" size="sm" icon={Undo2} aria-label="Storniraj ručni unos" title="Storno" onClick={() => handleTxStorno(r.source)} />
-                                                            )}
-                                                        </td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            )}
-                            <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
-                                Na ispunjenost se računaju zatvorena vaganja i ručni unosi; storno vraća količinu. Ručni unos ne mijenja stanje skladišta.
-                            </div>
-                        </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </section>
 
-                        <div className="ui-modal-footer" style={{ marginTop: 0 }}>
-                            <Button variant="danger-soft" icon={Trash2} onClick={() => handleDelete(detailContract)}>Obriši</Button>
-                            <Button icon={Pencil} onClick={() => handleOpenEdit(detailContract)}>Uredi narudžbu</Button>
-                        </div>
-                    </div>
+                                        <section>
+                                            <div className="ord-sec-head">
+                                                <span className="pt-label" style={{ margin: 0 }}>Transakcije</span>
+                                                <span className="muted" style={{ fontSize: 12.5 }}>vaganja {fmtTons(history.totals.weighing)} · ručno {fmtTons(history.totals.manual)}</span>
+                                            </div>
+                                            {detailError && <Alert tone="danger" onClose={() => setDetailError('')}>{detailError}</Alert>}
+                                            {detailLoading ? (
+                                                <div className="ui-skeleton" style={{ height: 60 }} />
+                                            ) : history.rows.length === 0 ? (
+                                                <div className="muted" style={{ fontSize: 13 }}>Još nema vaganja ni ručnih unosa na ovoj narudžbi.</div>
+                                            ) : (
+                                                <div className="ord-tx">
+                                                    {history.rows.map((r) => (
+                                                        <div key={r.key} className="ord-tx-row" data-void={!r.counts} data-storno={/storn/i.test(String(r.status || ''))}>
+                                                            <div className="ord-tx-date"><b>{fmtDate(r.date)}</b><small>{fmtTime(r.date)}</small></div>
+                                                            <div className="ord-tx-main">
+                                                                <div className="ord-tx-title">
+                                                                    {r.kind === 'weighing' ? <Badge tone="info">Vaganje</Badge> : <Badge tone="orange">Ručno</Badge>}
+                                                                    {r.kind === 'weighing'
+                                                                        ? <Link href={`/gate/${r.source.id}`} className="ord-tx-doc">{r.source.code}</Link>
+                                                                        : <span className="ord-tx-note">{r.source.note || 'Ručni unos'}</span>}
+                                                                </div>
+                                                                <div className="ord-tx-sub">
+                                                                    {[
+                                                                        r.kind === 'weighing' ? r.source.plate : (r.source.createdByName && `unio ${r.source.createdByName}`),
+                                                                        r.material?.name || 'cijela narudžba',
+                                                                    ].filter(Boolean).join(' · ')}
+                                                                </div>
+                                                            </div>
+                                                            <div className="ord-tx-qty">
+                                                                <b>{fmtTons(r.qtyKg)}</b>
+                                                                <StatusBadge status={r.status} />
+                                                            </div>
+                                                            {r.kind === 'manual' && r.counts
+                                                                ? <Button variant="ghost" size="sm" icon={Undo2} aria-label="Storniraj ručni unos" title="Storno" onClick={() => handleTxStorno(r.source)} />
+                                                                : <span aria-hidden="true" />}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                                                Računaju se zatvorena vaganja i ručni unosi; storno vraća količinu. Ručni unos ne mijenja stanje skladišta.
+                                            </div>
+                                        </section>
+                                    </>
+                                );
+                            })()}
                         </div>
                     )}
                 </aside>
             </div>
 
             <style>{`
-                .ord-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(340px, 5fr); gap: 16px; align-items: start; }
+                .ord-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 1fr); gap: 16px; align-items: start; }
                 .ord-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
                 .ord-status { width: auto; min-width: 140px; height: 36px; font-size: 13.5px; }
                 .ord-search { flex: 1 1 180px; height: 36px; font-size: 13.5px; background: #f7f7f5; border-color: #ededea; }
@@ -716,8 +691,53 @@ export default function ContractsPage() {
                 .ord-row-sub { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
                 .ord-row-sub span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .ord-detail { position: sticky; top: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
-                .ord-detail-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 20px; }
-                .ord-detail-title { font: 600 22px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+                .ord-detail-body { padding: 12px; display: flex; flex-direction: column; gap: 18px; }
+                .ord-detail-body > section { padding: 0 8px; }
+                .ord-doc { padding: 18px 20px 20px; border-radius: 12px; background: var(--ink); color: #fff; }
+                .ord-doc-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+                .ord-doc-tag { font: 600 10.5px var(--font-display); letter-spacing: .12em; text-transform: uppercase; color: #9aa0a8; }
+                .ord-doc-code { margin-top: 10px; font: 600 30px/1.05 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #fff; }
+                .ord-doc-partner { margin-top: 4px; font-size: 14.5px; color: #c4c8ce; }
+                .ord-doc-fill { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 22px; }
+                .ord-doc-pct { font: 600 44px/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+                .ord-doc-pct small { font-size: 18px; color: #9aa0a8; margin-left: 2px; }
+                .ord-doc-fill-text { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: #9aa0a8; font-variant-numeric: tabular-nums; text-align: right; }
+                .ord-doc-fill-text b { color: #fff; font-weight: 600; }
+                .ord-doc-track { height: 6px; margin-top: 12px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+                .ord-doc-track i { display: block; height: 100%; border-radius: 999px; }
+                .ord-actions { display: flex; gap: 8px; padding: 0 8px; }
+                .ord-actions > :last-child { margin-left: auto; color: var(--danger-ink); }
+                .ord-spec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 8px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+                .ord-spec div { padding: 10px 12px; border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); min-width: 0; }
+                .ord-spec div:nth-child(3n) { border-right: 0; }
+                .ord-spec div:nth-last-child(-n + 3) { border-bottom: 0; }
+                .ord-spec dt { font: 600 10.5px var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+                .ord-spec dd { margin: 4px 0 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+                .ord-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+                .ord-lines { display: flex; flex-direction: column; gap: 12px; }
+                .ord-line-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+                .ord-line-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+                .ord-line-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .ord-line-name small { font-size: 12px; color: var(--text-3); }
+                .ord-line-top .num { font-weight: 600; white-space: nowrap; }
+                .ord-line-track { height: 6px; margin-top: 7px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+                .ord-line-track i { display: block; height: 100%; border-radius: 999px; }
+                .ord-line-rem { margin-top: 4px; font-size: 12px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+                .ord-tx { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; max-height: 360px; overflow-y: auto; }
+                .ord-tx-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto 32px; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
+                .ord-tx-row:last-child { border-bottom: 0; }
+                .ord-tx-row[data-void='true'] { opacity: .5; }
+                .ord-tx-row[data-storno='true'] .ord-tx-qty b { text-decoration: line-through; }
+                .ord-tx-date { display: flex; flex-direction: column; font-size: 13px; font-variant-numeric: tabular-nums; }
+                .ord-tx-date b { font-weight: 600; }
+                .ord-tx-date small { font-size: 12px; color: var(--text-3); }
+                .ord-tx-main { min-width: 0; }
+                .ord-tx-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+                .ord-tx-doc { font-weight: 600; font-size: 13.5px; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+                .ord-tx-note { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .ord-tx-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .ord-tx-qty { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+                .ord-tx-qty b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
                 @media (max-width: 1100px) { .ord-grid { grid-template-columns: minmax(0, 1fr); } .ord-detail { position: static; max-height: none; } }
                 @media (max-width: 640px) { .ord-row-sub { flex-direction: column; gap: 2px; } }
             `}</style>
@@ -751,7 +771,7 @@ export default function ContractsPage() {
                                 />
                             </Field>
                             <Field label="Materijal" required={detailContract.qtyMode !== 'TOTAL'} span="all">
-                                <select className="ui-input" value={txForm.materialId} onChange={(e) => setTxForm((p) => ({ ...p, materialId: e.target.value }))}>
+                                <Select className="ui-input" value={txForm.materialId} onChange={(e) => setTxForm((p) => ({ ...p, materialId: e.target.value }))}>
                                     <option value="">{detailContract.qtyMode === 'TOTAL' ? '- Cijela narudžba (bez materijala) -' : '- Odaberi materijal -'}</option>
                                     {detailLines.map((l) => {
                                         const rem = lineRemainingKg(l);
@@ -761,7 +781,7 @@ export default function ContractsPage() {
                                             </option>
                                         );
                                     })}
-                                </select>
+                                </Select>
                             </Field>
                             <Field label="Napomena" span="all">
                                 <input

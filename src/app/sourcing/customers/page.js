@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { customers as initialCustomers } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL_STYLE = { fontSize: '11px', fontWeight: 700 };
 const INPUT_STYLE = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -97,18 +98,18 @@ export default function CustomersPage() {
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                         <div><label style={LABEL_STYLE}>Naziv Firme / Kupca *</label><input type="text" style={INPUT_STYLE} placeholder="npr. ArcelorMittal Zenica" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required /></div>
-                        <div><label style={LABEL_STYLE}>Zemlja</label><select style={INPUT_STYLE} value={formData.country} onChange={e => setFormData({ ...formData, country: e.target.value })}>
+                        <div><label style={LABEL_STYLE}>Zemlja</label><Select style={INPUT_STYLE} value={formData.country} onChange={e => setFormData({ ...formData, country: e.target.value })}>
                             <option value="BA">Bosna i Hercegovina</option>
                             <option value="RS">Srbija</option>
                             <option value="HR">Hrvatska</option>
                             <option value="DE">Njemačka</option>
                             <option value="AT">Austrija</option>
-                        </select></div>
+                        </Select></div>
                         <div><label style={LABEL_STYLE}>Kreditni Limit (BAM) *</label><input type="number" className="font-mono" style={INPUT_STYLE} placeholder="100000" value={formData.creditLimit} onChange={e => setFormData({ ...formData, creditLimit: e.target.value })} /></div>
-                        <div><label style={LABEL_STYLE}>Blokiran</label><select style={INPUT_STYLE} value={formData.blocked ? 'DA' : 'NE'} onChange={e => setFormData({ ...formData, blocked: e.target.value === 'DA' })}>
+                        <div><label style={LABEL_STYLE}>Blokiran</label><Select style={INPUT_STYLE} value={formData.blocked ? 'DA' : 'NE'} onChange={e => setFormData({ ...formData, blocked: e.target.value === 'DA' })}>
                             <option value="NE">Ne</option>
                             <option value="DA">Da</option>
-                        </select></div>
+                        </Select></div>
                     </div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
                         <button type="button" onClick={() => setShowNew(false)} style={{ padding: '8px 20px', background: '#f1f5f9', border: '1px solid var(--border-color)', cursor: 'pointer' }}>ODUSTANI</button>
@@ -122,18 +123,18 @@ export default function CustomersPage() {
                     <form onSubmit={handleSaveEdit}>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                             <div><label style={LABEL_STYLE}>Naziv Firme / Kupca *</label><input type="text" style={INPUT_STYLE} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required /></div>
-                            <div><label style={LABEL_STYLE}>Zemlja</label><select style={INPUT_STYLE} value={formData.country} onChange={e => setFormData({ ...formData, country: e.target.value })}>
+                            <div><label style={LABEL_STYLE}>Zemlja</label><Select style={INPUT_STYLE} value={formData.country} onChange={e => setFormData({ ...formData, country: e.target.value })}>
                                 <option value="BA">Bosna i Hercegovina</option>
                                 <option value="RS">Srbija</option>
                                 <option value="HR">Hrvatska</option>
                                 <option value="DE">Njemačka</option>
                                 <option value="AT">Austrija</option>
-                            </select></div>
+                            </Select></div>
                             <div><label style={LABEL_STYLE}>Kreditni Limit (BAM) *</label><input type="number" className="font-mono" style={INPUT_STYLE} value={formData.creditLimit} onChange={e => setFormData({ ...formData, creditLimit: e.target.value })} /></div>
-                            <div><label style={LABEL_STYLE}>Blokiran</label><select style={INPUT_STYLE} value={formData.blocked ? 'DA' : 'NE'} onChange={e => setFormData({ ...formData, blocked: e.target.value === 'DA' })}>
+                            <div><label style={LABEL_STYLE}>Blokiran</label><Select style={INPUT_STYLE} value={formData.blocked ? 'DA' : 'NE'} onChange={e => setFormData({ ...formData, blocked: e.target.value === 'DA' })}>
                                 <option value="NE">Ne</option>
                                 <option value="DA">Da</option>
-                            </select></div>
+                            </Select></div>
                         </div>
                         <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
                             <button type="button" onClick={() => { setShowEdit(false); setEditingCustomer(null); }} style={{ padding: '8px 20px', background: '#f1f5f9', border: '1px solid var(--border-color)', cursor: 'pointer' }}>ODUSTANI</button>

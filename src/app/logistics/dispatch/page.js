@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { drivers, vehicles } from '@/lib/demoData';
 import Modal from '@/components/UI/Modal';
+import Select from '@/components/UI/Select';
 
 const LABEL = { fontSize: '11px', fontWeight: 700 };
 const INPUT = { width: '100%', padding: '6px', marginTop: '4px' };
@@ -72,10 +73,10 @@ export default function DispatchPage() {
             <Modal open={showNew} onClose={() => setShowNew(false)} title="Novi Nalog za Vožnju">
                 <form onSubmit={handleSubmit}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                        <div><label style={LABEL}>Vozač *</label><select style={INPUT} value={formData.driver} onChange={e => setFormData({ ...formData, driver: e.target.value })}>{drivers.map(d => <option key={d.id} value={d.name}>{d.name} ({d.vehicle || 'Slobodan'})</option>)}</select></div>
-                        <div><label style={LABEL}>Vozilo *</label><select style={INPUT} value={formData.vehicle} onChange={e => setFormData({ ...formData, vehicle: e.target.value })}>{vehicles.map(v => <option key={v.id} value={v.plate}>{v.plate} ({v.brand})</option>)}</select></div>
+                        <div><label style={LABEL}>Vozač *</label><Select style={INPUT} value={formData.driver} onChange={e => setFormData({ ...formData, driver: e.target.value })}>{drivers.map(d => <option key={d.id} value={d.name}>{d.name} ({d.vehicle || 'Slobodan'})</option>)}</Select></div>
+                        <div><label style={LABEL}>Vozilo *</label><Select style={INPUT} value={formData.vehicle} onChange={e => setFormData({ ...formData, vehicle: e.target.value })}>{vehicles.map(v => <option key={v.id} value={v.plate}>{v.plate} ({v.brand})</option>)}</Select></div>
                         <div style={{ gridColumn: 'span 2' }}><label style={LABEL}>Opis Ture *</label><input type="text" style={INPUT} placeholder="npr. Pale → Sarajevo (Fab. Prozora), pokupi CNT-002" value={formData.route} onChange={e => setFormData({ ...formData, route: e.target.value })} required /></div>
-                        <div><label style={LABEL}>Kontejner</label><select style={INPUT} value={formData.container} onChange={e => setFormData({ ...formData, container: e.target.value })}><option value="">- Bez kontejnera -</option><option value="CNT-002">CNT-002</option><option value="CNT-004">CNT-004</option></select></div>
+                        <div><label style={LABEL}>Kontejner</label><Select style={INPUT} value={formData.container} onChange={e => setFormData({ ...formData, container: e.target.value })}><option value="">- Bez kontejnera -</option><option value="CNT-002">CNT-002</option><option value="CNT-004">CNT-004</option></Select></div>
                         <div><label style={LABEL}>Datum</label><input type="date" className="font-mono" style={INPUT} value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} /></div>
                     </div>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>

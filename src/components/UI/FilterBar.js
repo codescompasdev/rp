@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import SearchInput from './SearchInput';
+import Select from '@/components/UI/Select';
 
 export default function FilterBar({ onSearch, filters = [] }) {
     // filters: [{ name: 'status', label: 'Status', type: 'select', options: [] }, ...]
@@ -31,7 +32,7 @@ export default function FilterBar({ onSearch, filters = [] }) {
                 <SearchInput className="grow" value={query} onChange={handleQueryChange} />
                 {filters.map((filter) => (
                     filter.type === 'select' ? (
-                        <select
+                        <Select
                             key={filter.name}
                             className="ui-input"
                             style={{ width: 'auto', minWidth: 150 }}
@@ -43,7 +44,7 @@ export default function FilterBar({ onSearch, filters = [] }) {
                             {filter.options.map((opt) => (
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                             ))}
-                        </select>
+                        </Select>
                     ) : (
                         <input
                             key={filter.name}

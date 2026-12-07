@@ -1,16 +1,21 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Header from './Header';
+import Sidebar from './Sidebar';
 import { isAuthenticated } from '@/lib/authStorage';
+import { getCurrentRole } from '@/lib/userRole';
 
 const PUBLIC_ROUTES = ['/auth/login', '/auth/register'];
+const COLLAPSE_KEY = 'sidebar-collapsed';
 
 export default function AppShellClient({ children }) {
     const pathname = usePathname();
     const router = useRouter();
     const isPublic = PUBLIC_ROUTES.includes(pathname || '');
+    const [role, setRole] = useState('worker');
+    const [collapsed, setCollapsed] = useState(false);
 
     useEffect(() => {
         const authed = isAuthenticated();
@@ -22,17 +27,30 @@ export default function AppShellClient({ children }) {
         }
     }, [isPublic, router]);
 
+    useEffect(() => {
+        setRole(getCurrentRole());
+        try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1'); } catch {}
+    }, [pathname]);
+
+    const toggle = () => setCollapsed((value) => {
+        try { localStorage.setItem(COLLAPSE_KEY, value ? '0' : '1'); } catch {}
+        return !value;
+    });
+
     if (isPublic) {
         return <>{children}</>;
     }
 
-    // bez bočnog menija: moduli su na početnoj, a kartice modula u gornjoj traci
+    // bočni meni na računaru; na telefonu ga zamjenjuje dugme Meni u gornjoj traci
     return (
         <div className="app-shell">
-            <Header />
-            <main className="app-main" id="main-content">
-                {children}
-            </main>
+            <Sidebar role={role} collapsed={collapsed} onToggle={toggle} />
+            <div className="app-col">
+                <Header />
+                <main className="app-main" id="main-content">
+                    {children}
+                </main>
+            </div>
         </div>
     );
 }

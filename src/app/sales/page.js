@@ -16,6 +16,7 @@ import api from '@/lib/api';
 import { fmtDate, fmtKg, fmtMoney, fmtNum, fmtWeight, localYmd } from '@/lib/format';
 import { loadStockByMaterial } from '@/lib/stock';
 import { normalizeApiList, resolveBackendMaterial } from '@/lib/materialsAdapter';
+import Select from '@/components/UI/Select';
 
 const SALES_STATUSES = ['Priprema dokumenata', 'Utovar', 'Završen'];
 let lineSeq = 0;
@@ -184,16 +185,16 @@ export default function SalesPage() {
     };
 
     const customerSelect = (
-        <select className="ui-input" value={formData.customerId} onChange={(e) => setFormData({ ...formData, customerId: e.target.value })} required>
+        <Select className="ui-input" value={formData.customerId} onChange={(e) => setFormData({ ...formData, customerId: e.target.value })} required>
             {!customers.length && <option value="">Nema kupaca</option>}
             {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </Select>
     );
     const deliverySelect = (
-        <select className="ui-input" value={formData.delivery} onChange={(e) => setFormData({ ...formData, delivery: e.target.value })}>
+        <Select className="ui-input" value={formData.delivery} onChange={(e) => setFormData({ ...formData, delivery: e.target.value })}>
             <option value="Domaća Prodaja">Domaća prodaja</option>
             <option value="Izvoz (EU)">Izvoz (EU)</option>
-        </select>
+        </Select>
     );
 
     const PAGE_SIZE = 15;
@@ -230,15 +231,15 @@ export default function SalesPage() {
             <Card flush>
                 <div className="so-tools">
                     <input className="ui-input so-search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} placeholder="Broj naloga, kupac ili materijal" aria-label="Pretraga naloga" />
-                    <select className="ui-input so-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }} aria-label="Status">
+                    <Select className="ui-input so-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }} aria-label="Status">
                         <option value="">Status: svi</option>
                         {orderStatuses.map((st) => <option key={st} value={st}>{st}</option>)}
-                    </select>
-                    <select className="ui-input so-select" value={deliveryFilter} onChange={(e) => { setDeliveryFilter(e.target.value); setPage(0); }} aria-label="Isporuka">
+                    </Select>
+                    <Select className="ui-input so-select" value={deliveryFilter} onChange={(e) => { setDeliveryFilter(e.target.value); setPage(0); }} aria-label="Isporuka">
                         <option value="">Isporuka: sve</option>
                         <option value="domestic">Domaća</option>
                         <option value="export">Izvoz</option>
-                    </select>
+                    </Select>
                     <input type="date" className="ui-input so-date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(0); }} aria-label="Od datuma" />
                     <input type="date" className="ui-input so-date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(0); }} aria-label="Do datuma" />
                 </div>
@@ -358,9 +359,9 @@ export default function SalesPage() {
                             <Field label="Kupac">{customerSelect}</Field>
                             <Field label="Isporuka">{deliverySelect}</Field>
                             <Field label="Status">
-                                <select className="ui-input" value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+                                <Select className="ui-input" value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
                                     {[...new Set([...SALES_STATUSES, formData.status].filter(Boolean))].map((st) => <option key={st} value={st}>{st}</option>)}
-                                </select>
+                                </Select>
                             </Field>
                             {editingIsSingle && (
                                 <>
