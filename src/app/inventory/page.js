@@ -491,7 +491,7 @@ export default function MaterialsPage() {
                             </Field>
                         </div>
                         {formError && <Alert tone="danger">{formError}</Alert>}
-                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                        <div className="ui-modal-footer">
                             <Button variant="secondary" onClick={() => setMaterialForm(null)} disabled={saving}>Odustani</Button>
                             <Button type="submit" size="lg" disabled={saving}>{saving ? 'Snimam…' : 'Sačuvaj'}</Button>
                         </div>
@@ -507,7 +507,7 @@ export default function MaterialsPage() {
                             <input className="ui-input lg" value={typeForm.name} onChange={(e) => setTypeForm((p) => ({ ...p, name: e.target.value }))} autoFocus />
                         </Field>
                         {formError && <Alert tone="danger">{formError}</Alert>}
-                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                        <div className="ui-modal-footer">
                             <Button variant="secondary" onClick={() => setTypeForm(null)} disabled={saving}>Odustani</Button>
                             <Button type="submit" size="lg" disabled={saving}>{saving ? 'Snimam…' : 'Sačuvaj'}</Button>
                         </div>
@@ -531,7 +531,7 @@ export default function MaterialsPage() {
                             </Field>
                         </div>
                         {formError && <Alert tone="danger">{formError}</Alert>}
-                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                        <div className="ui-modal-footer">
                             <Button variant="secondary" onClick={() => setStockForm(null)} disabled={saving}>Odustani</Button>
                             <Button type="submit" size="lg" variant={stockForm.mode === 'in' ? 'success' : 'primary'} disabled={saving}>{saving ? 'Snimam…' : stockForm.mode === 'in' ? 'Dodaj' : 'Skini'}</Button>
                         </div>

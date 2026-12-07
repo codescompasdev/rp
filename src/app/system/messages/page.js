@@ -11,6 +11,7 @@ import api from '@/lib/api';
 import { getAuthUser } from '@/lib/authStorage';
 import { fmtDateTime, fmtNum } from '@/lib/format';
 import Select from '@/components/UI/Select';
+import { revealOnPhone } from '@/lib/revealOnPhone';
 
 const STATUS_OPTIONS = [
     { value: 'all', label: 'Sve' },
@@ -122,7 +123,7 @@ export default function SystemMessagesPage() {
                     ) : rows.length === 0 ? (
                         <EmptyState icon={Inbox} title="Nema poruka" />
                     ) : rows.map((row) => (
-                        <button key={row.id} type="button" className="msg-item" aria-current={current?.id === row.id ? 'true' : undefined} onClick={() => setOpenRow(row)}>
+                        <button key={row.id} type="button" className="msg-item" aria-current={current?.id === row.id ? 'true' : undefined} onClick={() => { setOpenRow(row); revealOnPhone(() => document.querySelector('.msg-read')); }}>
                             <span className="msg-item-top">
                                 <span className="msg-from"><span className="msg-dot" data-new={row.status === 'new'} aria-hidden="true" />{row.firstName} {row.lastName}</span>
                                 <span className="msg-date">{fmtDateTime(row.createdAt)}</span>

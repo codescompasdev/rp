@@ -13,6 +13,7 @@ import { fmtDateTime, fmtNum, fmtTime, localYmd } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
 import { auditDetails, auditSummary, deviceText, errorText } from '@/lib/auditFormat';
 import Select from '@/components/UI/Select';
+import { revealOnPhone } from '@/lib/revealOnPhone';
 
 const isLogin = (row) => row.path === '/auth/login' || row.path === '/auth/pin-login';
 
@@ -125,7 +126,7 @@ export default function AuditLogPage() {
                     ) : rows.map((row) => {
                         const failed = row.status >= 400;
                         return (
-                            <button key={row.id} type="button" className="log-row" aria-current={current?.id === row.id ? 'true' : undefined} onClick={() => setOpenRow(row)}>
+                            <button key={row.id} type="button" className="log-row" aria-current={current?.id === row.id ? 'true' : undefined} onClick={() => { setOpenRow(row); revealOnPhone(() => document.querySelector('.log-detail')); }}>
                                 <span className="log-time">{fmtTime(row.createdAt)}</span>
                                 <span className="log-avatar" data-failed={failed && !row.userName} aria-hidden="true">{row.userName ? initialsOf(row.userName) : '?'}</span>
                                 <span className="log-main">

@@ -83,6 +83,7 @@
   --header-height: 60px;
   --page-max: 1376px;
   --sidebar-width: 244px;
+  --mnav-height: 62px;
   /* signalna boja (aktivna stavka, strelice) — industrijski akcenat */
   --signal: #f26b1d;
 
@@ -266,12 +267,15 @@ tbody tr:last-child td {
   margin: 0;
   padding: 0;
   height: 100vh;
+  /* stvarno vidljiva visina na telefonu (bez trake sa adresom), inače se dno ne vidi */
+  height: 100dvh;
   overflow: hidden;
 }
 
 .app-shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   min-height: 0;
 }
 
@@ -580,6 +584,7 @@ tbody tr:last-child td {
   width: var(--sidebar-width);
   flex-shrink: 0;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--ink);
@@ -689,7 +694,8 @@ tbody tr:last-child td {
   color: #858c96;
 }
 
-.sb-link:hover {
+.sb-link:hover,
+.sb-link:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
 }
@@ -783,30 +789,11 @@ tbody tr:last-child td {
   display: none;
 }
 
-.hd-menu-btn {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
 /* ------------------------------------------------ Pločice stranica */
 .pt-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
-}
-
-.pt-grid.compact {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
 }
 
 .pt {
@@ -893,28 +880,6 @@ tbody tr:last-child td {
   color: var(--text-3);
 }
 
-.pt[data-compact='true'] {
-  gap: 8px;
-  padding: 12px;
-  border-radius: 14px;
-}
-
-.pt[data-compact='true'] .pt-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-}
-
-.pt[data-compact='true'] .pt-tag {
-  font-size: 9px;
-  letter-spacing: 0.08em;
-}
-
-.pt[data-compact='true'] .pt-text b {
-  font: 600 13.5px/1.25 var(--font-family);
-  letter-spacing: 0;
-}
-
 .pt-label {
   display: flex;
   align-items: center;
@@ -931,18 +896,113 @@ tbody tr:last-child td {
   font-variant-numeric: tabular-nums;
 }
 
+/* donja traka na telefonu i tabletu (umjesto bočnog menija) */
+.mnav {
+  display: none;
+}
+
+.mnav-item {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #8a9099;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.mnav-item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mnav-item:hover,
+.mnav-item:hover:not(:disabled) {
+  background: transparent;
+  color: #fff;
+}
+
+.mnav-item[data-active='true'] {
+  color: #fff;
+  font-weight: 600;
+}
+
+.mnav-item[data-active='true']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28%;
+  right: 28%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--signal);
+}
+
 /* meni sa svim stranicama na telefonu */
 .mm {
   position: fixed;
-  inset: var(--header-height) 0 0 0;
+  inset: var(--header-height) 0 var(--mnav-height) 0;
   z-index: 1300;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 14px 14px 32px;
+  gap: 12px;
+  padding: 12px 10px 20px;
   overflow-y: auto;
   background: var(--bg);
   animation: mmIn 0.16s ease;
+}
+
+.mm .pt-label {
+  margin-bottom: 6px;
+}
+
+.mm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mm-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 10px 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.mm-link:hover {
+  color: var(--text);
+  border-color: var(--ink);
+}
+
+.mm-link[aria-current='page'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.mm-ico {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
 }
 
 @keyframes mmIn {
@@ -1096,9 +1156,140 @@ tbody tr:last-child td {
     display: none;
   }
 
-  .app-header > .hd-brand,
-  .hd-menu-btn {
+  .app-header > .hd-brand {
     display: inline-flex;
+  }
+
+  .mnav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1400;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: calc(var(--mnav-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--ink);
+    border-top: 1px solid #1d2128;
+  }
+
+  /* sadržaj ne smije završiti ispod donje trake */
+  .app-main {
+    padding-bottom: calc(var(--mnav-height) + 28px + env(safe-area-inset-bottom));
+  }
+}
+
+/* telefon: tabele postaju kartice (ResponsiveTables daje data-label svakoj ćeliji) */
+@media (max-width: 640px) {
+  .app-main table[data-stack] {
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .app-main table[data-stack] thead {
+    display: none;
+  }
+
+  .app-main table[data-stack] tbody,
+  .app-main table[data-stack] tfoot,
+  .app-main table[data-stack] tr {
+    display: block;
+    width: 100%;
+  }
+
+  /* kartica: naslov preko cijele širine, ispod podaci u dvije kolone (oznaka iznad vrijednosti) */
+  .app-main table[data-stack] tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    padding: 14px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .app-main table[data-stack] tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .app-main table[data-stack] td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 3px;
+    min-width: 0;
+    width: auto !important;
+    min-height: 0;
+    padding: 0 !important;
+    border: 0 !important;
+    text-align: left !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .app-main table[data-stack] td::before {
+    content: attr(data-label);
+    font: 600 10.5px var(--font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+
+  /* prva ćelija je naslov kartice */
+  .app-main table[data-stack] td:first-child,
+  .app-main table[data-stack] td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .app-main table[data-stack] td:first-child {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .app-main table[data-stack] td:first-child::before,
+  .app-main table[data-stack] td[data-label='']::before,
+  .app-main table[data-stack] td[colspan]::before {
+    display: none;
+  }
+
+  .app-main table[data-stack] td[colspan] {
+    align-items: center;
+    text-align: center !important;
+  }
+
+  .app-main table[data-stack] td:empty {
+    display: none;
+  }
+
+  /* bez unutrašnjeg skrola u tabelama na telefonu */
+  .app-main .ui-table-wrap {
+    max-height: none !important;
+  }
+
+  .app-main table[data-stack] tr {
+    padding: 12px;
+  }
+
+  /* manji unutrašnji razmak sekcija na telefonu (jače od pravila same stranice) */
+  .app-main :is(.walkin-section, .walkin-foot, .walkin-empty, .rs-buyer, .rs-picker, .rs-sum, .gate-ticket, .gate-actions,
+    .gate-log, .gate-no-order, .ann-form, .tx-panel, .mod-card, .msg-body, .msg-read-head, .log-detail-head, .ord-doc) {
+    padding: 14px 12px;
+  }
+
+  .app-main :is(.walkin-list-head, .rs-history-head, .ann-list-head) {
+    padding: 12px 12px 8px;
+  }
+
+  .app-main :is(.sup-dl, .sup-months, .log-dl, .log-changes, .log-hours, .gate-scale, .ord-row, .msg-item, .gate-yard-item, .gate-yard-search) {
+    padding: 12px;
+  }
+
+  .app-main .sup-profile-head {
+    padding: 14px 12px 0;
+  }
+
+  .app-main .msg-actions {
+    padding: 12px 12px 16px;
   }
 }
 
@@ -1914,6 +2105,7 @@ select.ui-input {
   border-radius: var(--radius-xl);
   width: 100%;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-lg);
@@ -1955,6 +2147,50 @@ select.ui-input {
 
 @keyframes ui-pop {
   from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* telefon: prozor je donji panel, a dugmad za potvrdu su uvijek vidljiva na dnu */
+@media (max-width: 640px) {
+  .ui-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .ui-modal {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 18px 18px 0 0;
+    animation: ui-sheet 0.2s ease;
+  }
+
+  .ui-modal-header {
+    padding: 14px 16px;
+  }
+
+  .ui-modal-body {
+    padding: 16px;
+  }
+
+  .ui-modal-body .ui-modal-footer {
+    position: sticky;
+    bottom: -16px;
+    z-index: 2;
+    flex-wrap: wrap;
+    margin: 18px -16px -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface);
+  }
+
+  .ui-modal-footer > * {
+    flex: 1 1 auto;
+  }
+}
+
+@keyframes ui-sheet {
+  from { opacity: 0; transform: translateY(28px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -2336,7 +2572,7 @@ select.ui-input {
   }
 
   .app-main {
-    padding: 16px 14px 28px;
+    padding: 14px 10px 28px;
   }
 
   .ui-page {
@@ -2353,21 +2589,17 @@ select.ui-input {
   }
 
   .ui-card-body {
-    padding: 14px;
+    padding: 12px;
   }
 
   .ui-card-header {
-    padding: 12px 14px;
+    padding: 12px;
   }
 }
 
 @media (max-width: 520px) {
   .hd-spacer {
     display: none;
-  }
-
-  .hd-menu-btn {
-    padding: 0 10px;
   }
 
   .hd-right {

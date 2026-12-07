@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Header from './Header';
 import Sidebar from './Sidebar';
+import MobileNav from './MobileNav';
+import ResponsiveTables from './ResponsiveTables';
 import { isAuthenticated } from '@/lib/authStorage';
 import { getCurrentRole } from '@/lib/userRole';
 
@@ -41,7 +43,7 @@ export default function AppShellClient({ children }) {
         return <>{children}</>;
     }
 
-    // bočni meni na računaru; na telefonu ga zamjenjuje dugme Meni u gornjoj traci
+    // bočni meni na računaru; na telefonu i tabletu donja traka (MobileNav)
     return (
         <div className="app-shell">
             <Sidebar role={role} collapsed={collapsed} onToggle={toggle} />
@@ -50,7 +52,9 @@ export default function AppShellClient({ children }) {
                 <main className="app-main" id="main-content">
                     {children}
                 </main>
+                <MobileNav role={role} />
             </div>
+            <ResponsiveTables />
         </div>
     );
 }

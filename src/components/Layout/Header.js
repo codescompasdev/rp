@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Download, Home, LogOut, MapPin, Menu, Search, Settings2, X } from 'lucide-react';
+import { Bell, Download, LogOut, MapPin, Search } from 'lucide-react';
 import { getCurrentRole, getRoleLabel, setRoleOverride } from '@/lib/userRole';
 import api from '@/lib/api';
 import { clearAuthSession, getActiveCompanyId, getAuthUser, setActiveCompanyId } from '@/lib/authStorage';
@@ -14,10 +14,7 @@ import {
     markAllNotificationsRead,
     markNotificationRead
 } from '@/lib/notifications';
-import { findActivePath, visibleNavGroups } from './navConfig';
-import { useNavModules } from './useNavModules';
 import CommandPalette from './CommandPalette';
-import PageTile from './PageTile';
 import Select from '@/components/UI/Select';
 
 function mergeNotifications(primary, secondary) {
@@ -51,8 +48,6 @@ const Header = () => {
     const pathname = usePathname();
     const [showAlerts, setShowAlerts] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
-    // meni sa svim stranicama na telefonu (na računaru je bočni meni)
-    const [navOpen, setNavOpen] = useState(false);
     const [role, setRole] = useState('worker');
     const [installPrompt, setInstallPrompt] = useState(null);
     const [locations, setLocations] = useState([]);
@@ -68,16 +63,6 @@ const Header = () => {
     const popoverRef = useRef(null);
     const isAdminUser = String(authUser?.role || '').toLowerCase() === 'admin';
     const isOwnerRole = role === 'owner';
-    const activePath = findActivePath(pathname);
-    const groups = visibleNavGroups(role, useNavModules());
-
-    useEffect(() => { setNavOpen(false); }, [pathname]);
-    useEffect(() => {
-        if (!navOpen) return undefined;
-        const onKey = (event) => { if (event.key === 'Escape') setNavOpen(false); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [navOpen]);
 
     useEffect(() => {
         setRole(getCurrentRole());
@@ -366,10 +351,6 @@ const Header = () => {
                 <span className="hd-brand-name">Milkus</span>
             </Link>
 
-            <button type="button" className="hd-menu-btn" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)}>
-                {navOpen ? <X size={17} /> : <Menu size={17} />}
-                <span>Meni</span>
-            </button>
 
             <div className="hd-spacer" />
 
@@ -508,19 +489,6 @@ const Header = () => {
             </div>
         </header>
 
-        {navOpen && (
-            <div className="mm" role="dialog" aria-label="Sve stranice">
-                <div className="pt-grid compact">
-                    <PageTile item={{ path: '/', name: 'Početna', icon: Home }} group={{ bg: 'var(--ink)', fg: '#fff' }} tag="00 · Start" compact current={pathname === '/'} />
-                    {groups.flatMap((group, i) => group.items.map((item) => (
-                        <PageTile key={item.path} item={item} group={group} tag={`${String(i + 1).padStart(2, '0')} · ${group.title}`} compact current={activePath === item.path} />
-                    )))}
-                    {isOwnerRole && (
-                        <PageTile item={{ path: '/system/modules', name: 'Uredi module', icon: Settings2 }} group={{ bg: 'var(--surface-3)', fg: 'var(--text-2)' }} tag="Postavke" compact current={activePath === '/system/modules'} />
-                    )}
-                </div>
-            </div>
-        )}
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={role} />
         </>
     );

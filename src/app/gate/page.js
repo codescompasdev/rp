@@ -38,6 +38,7 @@ import api from '@/lib/api';
 import { displayCode, formatPickedMaterial, materialType, normalizeApiList, resolveBackendMaterial, toPickedMaterial } from '@/lib/materialsAdapter';
 import MetalArt, { metalPalette } from '@/components/UI/MetalArt';
 import Select from '@/components/UI/Select';
+import { revealOnPhone } from '@/lib/revealOnPhone';
 
 // poruke servisa vage su na engleskom; radnici ih vide na našem
 const SIGNAL_TEXT = {
@@ -1393,19 +1394,21 @@ export default function GatePage() {
                     <div className="gate-yard-search">
                         <input className="ui-input" value={yardQuery} onChange={(e) => setYardQuery(e.target.value)} placeholder="Tablice, komitent, W-broj" aria-label="Traži vozilo u krugu" />
                     </div>
+                    <div className="gate-yard-list">
                     {yardList.length === 0 ? (
                         <div className="gate-yard-empty">{yardTickets.length ? 'Nema vozila za pretragu.' : 'Nema vozila u krugu.'}</div>
                     ) : yardList.map((t) => {
                         const dir = t.type === 'OUT' ? ['Izlaz', 'out'] : t.type === 'AUTO' ? ['Auto', 'auto'] : ['Ulaz', 'in'];
                         const selected = !isNewMode && activeTicket?.id === t.id;
                         return (
-                            <button key={t.id} type="button" className="gate-yard-item" aria-current={selected ? 'true' : undefined} onClick={() => goToTicket(t.id)}>
+                            <button key={t.id} type="button" className="gate-yard-item" aria-current={selected ? 'true' : undefined} onClick={() => { goToTicket(t.id); revealOnPhone(() => document.querySelector('.gate-ticket')); }}>
                                 <span className="gate-yard-row"><b>{t.plate || t.code}</b><span className="gate-yard-dir" data-dir={dir[1]}>{dir[0]}</span></span>
                                 <span className="gate-yard-who">{t.supplier?.name || t.driver || 'Bez komitenta'}</span>
                                 <span className="gate-yard-row gate-yard-meta"><span>{flowLabels[yardStage(t)]}</span><span>{fmtTime(t.date)}</span></span>
                             </button>
                         );
                     })}
+                    </div>
                 </aside>
 
                 <div className="gate-main">
@@ -2227,7 +2230,8 @@ export default function GatePage() {
 
                 @media (max-width: 1360px) {
                     .gate-grid { grid-template-columns: minmax(0, 1fr) 300px; }
-                    .gate-yard { grid-column: 1 / -1; position: static; max-height: none; display: flex; overflow-x: auto; }
+                    .gate-yard { grid-column: 1 / -1; position: static; max-height: none; display: flex; }
+                    .gate-yard-list { flex: 1; min-width: 0; display: flex; overflow-x: auto; }
                     .gate-yard-search { flex: 0 0 220px; border-bottom: 0; border-right: 1px solid var(--border-soft); display: flex; align-items: center; }
                     .gate-yard-item { flex: 0 0 220px; border-bottom: 0; border-right: 1px solid var(--border-soft); }
                     .gate-yard-empty { display: flex; align-items: center; }
@@ -2241,9 +2245,11 @@ export default function GatePage() {
                     .gate-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
                     .gate-flow li:last-child { grid-column: 1 / -1; }
                     .gate-flow li { padding: 10px 12px; }
-                    .gate-yard { display: block; max-height: 300px; overflow-y: auto; }
+                    /* telefon: vozila u vodoravnom redu kartica (prevlačenje prstom), bez skrola u skrolu */
+                    .gate-yard { display: block; }
                     .gate-yard-search { border-right: 0; border-bottom: 1px solid var(--border-soft); }
-                    .gate-yard-item { border-right: 0; border-bottom: 1px solid var(--border-soft); }
+                    .gate-yard-list { scroll-snap-type: x proximity; }
+                    .gate-yard-item { flex: 0 0 66%; scroll-snap-align: start; border-bottom: 0; border-right: 1px solid var(--border-soft); }
                     .gate-form { grid-template-columns: minmax(0, 1fr); }
                     .gate-steps { grid-template-columns: minmax(0, 1fr); }
                     .gate-step { min-height: 0; }

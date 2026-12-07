@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Package, Plus, Printer, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
+import { Building2, ChevronRight, HandCoins, Package, Plus, Printer, RotateCcw } from 'lucide-react';
 import api from '@/lib/api';
 import MaterialPicker from '@/components/UI/MaterialPicker';
 import Button from '@/components/UI/Button';
@@ -403,6 +404,11 @@ export default function WalkInPOS({ legal = false }) {
 
     return (
         <div className="ui-page walkin-page">
+            {/* telefon/tablet: plutajući prekidač iznad donje trake (na računaru su obje stranice u bočnom meniju) */}
+            <nav className="walkin-float no-print" aria-label="Vrsta prodavca">
+                <Link href="/gate/walk-in" aria-current={!legal ? 'page' : undefined}><HandCoins size={16} aria-hidden="true" />Fizička lica</Link>
+                <Link href="/gate/walk-in-legal" aria-current={legal ? 'page' : undefined}><Building2 size={16} aria-hidden="true" />Pravna lica</Link>
+            </nav>
             <div className="ui-page-header">
                 <div style={{ minWidth: 0 }}>
                     <h1 className="ui-page-title">{legal ? 'Otkup od pravnih lica' : 'Otkup od fizičkih lica'}</h1>
@@ -638,6 +644,19 @@ export default function WalkInPOS({ legal = false }) {
                 .walkin-row-actions { display: flex; gap: 2px; margin-top: 4px; }
                 .walkin-row-actions button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); }
                 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+                .walkin-float { display: none; }
+                @media (max-width: 1023px) {
+                    .walkin-page { padding-bottom: 64px; }
+                    .walkin-float {
+                        position: fixed; z-index: 1350; left: 50%; transform: translateX(-50%);
+                        bottom: calc(var(--mnav-height) + env(safe-area-inset-bottom) + 12px);
+                        display: flex; gap: 4px; padding: 4px; border-radius: 999px;
+                        background: var(--ink); box-shadow: 0 10px 28px rgba(14, 17, 22, .28);
+                    }
+                    .walkin-float a { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 999px; color: #b8bdc5; font-size: 14px; font-weight: 600; white-space: nowrap; }
+                    .walkin-float a:hover { color: #fff; }
+                    .walkin-float a[aria-current='page'] { background: #fff; color: var(--ink); }
+                }
                 @media (max-width: 1100px) {
                     .walkin-grid { grid-template-columns: minmax(0, 1fr); }
                     .walkin-side { position: static; }

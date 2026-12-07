@@ -13,6 +13,7 @@ import api from '@/lib/api';
 import { fmtDate, fmtMoney, fmtNum } from '@/lib/format';
 import { normalizeApiList } from '@/lib/materialsAdapter';
 import { bonitetTone, EMPTY_SUPPLIER_FORM, supplierFormToPayload, supplierToForm } from '@/lib/suppliers';
+import { revealOnPhone } from '@/lib/revealOnPhone';
 
 export default function SuppliersPage() {
     const [suppliersList, setSuppliersList] = useState([]);
@@ -178,7 +179,7 @@ export default function SuppliersPage() {
                                 </thead>
                                 <tbody>
                                     {filtered.map((s) => (
-                                        <tr key={s.id} className="sup-row" aria-selected={selected?.id === s.id} onClick={() => setSelectedId(s.id)} style={{ opacity: s.active === false ? 0.6 : 1 }}>
+                                        <tr key={s.id} className="sup-row" aria-selected={selected?.id === s.id} onClick={() => { setSelectedId(s.id); revealOnPhone(() => document.querySelector('.sup-profile')); }} style={{ opacity: s.active === false ? 0.6 : 1 }}>
                                             <td>
                                                 <div className="sup-name">
                                                     <span className="sup-avatar" aria-hidden="true">{initialsOf(s.name)}</span>

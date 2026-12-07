@@ -31,6 +31,7 @@ import {
     PAYMENT_TERMS,
 } from '@/lib/orders';
 import Select from '@/components/UI/Select';
+import { revealOnPhone } from '@/lib/revealOnPhone';
 
 const EMPTY_FORM = {
     direction: 'BUY',
@@ -520,7 +521,7 @@ export default function ContractsPage() {
                         const isSell = orderDirection(c) === 'SELL';
                         const mats = orderLines(c).map((l) => l.material?.name || l.material?.code).filter(Boolean).join(', ');
                         return (
-                            <button key={c.id} type="button" className="ord-row" aria-current={detailContract?.id === c.id ? 'true' : undefined} onClick={() => openDetail(c)}>
+                            <button key={c.id} type="button" className="ord-row" aria-current={detailContract?.id === c.id ? 'true' : undefined} onClick={() => { openDetail(c); revealOnPhone(() => document.querySelector('.ord-detail')); }}>
                                 <span className="ord-row-top">
                                     <span className="ord-row-title">
                                         <b>{c.code || c.id}</b>
@@ -739,7 +740,34 @@ export default function ContractsPage() {
                 .ord-tx-qty { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
                 .ord-tx-qty b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
                 @media (max-width: 1100px) { .ord-grid { grid-template-columns: minmax(0, 1fr); } .ord-detail { position: static; max-height: none; } }
-                @media (max-width: 640px) { .ord-row-sub { flex-direction: column; gap: 2px; } }
+                @media (max-width: 640px) {
+                    .ord-row { padding: 14px 16px; }
+                    .ord-row-sub { flex-direction: column; gap: 2px; }
+                    .ord-row-title { flex-wrap: wrap; row-gap: 4px; }
+                    .ord-partner { flex-basis: 100%; white-space: normal; }
+                    .ord-detail-body { padding: 10px; gap: 16px; }
+                    .ord-detail-body > section { padding: 0 4px; }
+                    .ord-doc { padding: 16px; }
+                    .ord-doc-code { font-size: 26px; }
+                    .ord-doc-pct { font-size: 38px; }
+                    .ord-doc-fill { flex-wrap: wrap; }
+                    .ord-actions { flex-wrap: wrap; padding: 0 4px; }
+                    .ord-actions > .ui-btn:not(:last-child) { flex: 1 1 140px; }
+                    .ord-spec { margin: 0 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                    .ord-spec div:nth-child(3n) { border-right: 1px solid var(--border-soft); }
+                    .ord-spec div:nth-child(2n) { border-right: 0; }
+                    .ord-spec div:nth-last-child(-n + 3) { border-bottom: 1px solid var(--border-soft); }
+                    .ord-spec div:nth-last-child(-n + 2) { border-bottom: 0; }
+                    .ord-tx { max-height: none; }
+                    /* red 1: datum | količina, red 2: dokument, red 3: status | storno */
+                    .ord-tx-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'date qty' 'main main' 'status act'; row-gap: 6px; }
+                    .ord-tx-date { grid-area: date; flex-direction: row; align-items: baseline; gap: 8px; }
+                    .ord-tx-main { grid-area: main; }
+                    .ord-tx-qty { display: contents; }
+                    .ord-tx-qty > b { grid-area: qty; }
+                    .ord-tx-qty > :last-child { grid-area: status; justify-self: start; }
+                    .ord-tx-row > :last-child { grid-area: act; justify-self: end; }
+                }
             `}</style>
 
 
