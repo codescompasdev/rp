@@ -1,13 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
     Boxes,
     Download,
     FolderPlus,
     MapPin,
-    PackageMinus,
-    PackagePlus,
     Pencil,
     Plus,
     Trash2,
@@ -20,7 +19,7 @@ import { displayCode, normalizeApiList } from '@/lib/materialsAdapter';
 import { revealIn } from '@/lib/motion';
 import Modal from '@/components/UI/Modal';
 import PageHeader from '@/components/UI/PageHeader';
-import MetalArt, { metalPalette } from '@/components/UI/MetalArt';
+import { metalPalette } from '@/components/UI/MetalArt';
 import Button from '@/components/UI/Button';
 import Field from '@/components/UI/Field';
 import Alert from '@/components/UI/Alert';
@@ -54,10 +53,9 @@ export default function MaterialsPage() {
     const [sortKey, setSortKey] = useState('name');
     const [activeType, setActiveType] = useState(ALL);
 
-    const [detail, setDetail] = useState(null);
+    const router = useRouter();
     const [materialForm, setMaterialForm] = useState(null);
     const [typeForm, setTypeForm] = useState(null);
-    const [stockForm, setStockForm] = useState(null);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState('');
     const boardRef = useRef(null);
@@ -147,21 +145,6 @@ export default function MaterialsPage() {
         setMaterialForm({ ...emptyMaterialForm, categoryId: type?.id || '', newTypeMode: !types.length });
     };
 
-    const openEditMaterial = (row) => {
-        setDetail(null);
-        setFormError('');
-        setMaterialForm({
-            ...emptyMaterialForm,
-            originalCode: row.code,
-            code: displayCode(row.code),
-            name: row.materialName || '',
-            categoryId: row.categoryId || types.find((t) => t.name === row.category)?.id || '',
-            baseUnit: row.unit || 'KG',
-            buyPrice: row.buyPrice ? String(row.buyPrice).replace('.', ',') : '',
-            basePrice: row.mktPrice ? String(row.mktPrice).replace('.', ',') : '',
-        });
-    };
-
     const saveMaterial = async (e) => {
         e.preventDefault();
         const f = materialForm;
@@ -178,15 +161,13 @@ export default function MaterialsPage() {
             basePrice,
             ...(f.newTypeMode ? { categoryName: f.newType.trim() } : { categoryId: f.categoryId }),
         };
-        // prazna šifra kod postojećeg materijala ostavlja njegovu internu šifru
-        if (f.code.trim() || !f.originalCode) payload.code = f.code.trim();
+        payload.code = f.code.trim();
         setSaving(true);
         setFormError('');
         try {
-            if (f.originalCode) await api.put(`/materials/${encodeURIComponent(f.originalCode)}`, payload);
-            else await api.post('/materials', payload);
+            await api.post('/materials', payload);
             setMaterialForm(null);
-            say(f.originalCode ? `Materijal "${name}" je sačuvan.` : `Materijal "${name}" je dodan.`);
+            say(`Materijal "${name}" je dodan.`);
             await loadData();
         } catch (err) {
             setFormError(err?.response?.data?.error || 'Čuvanje nije uspjelo.');
@@ -208,21 +189,6 @@ export default function MaterialsPage() {
     const wipedText = (res) => {
         const wiped = res?.data?.data?.wiped || [];
         return wiped.length ? ` Sa stanja skinuto: ${wiped.join('; ')}.` : '';
-    };
-
-    const deleteMaterial = async (row) => {
-        if (!window.confirm(`Obrisati materijal "${row.materialName}"?\n\nAko ima stara vaganja, ostaje u istoriji ali nestaje iz kataloga.`)) return;
-        try {
-            const res = await deleteWithConfirm(`/materials/${encodeURIComponent(row.code)}`);
-            if (!res) return;
-            setDetail(null);
-            say((res?.data?.data?.archived
-                ? `"${row.materialName}" je uklonjen iz kataloga (stara vaganja ostaju).`
-                : `"${row.materialName}" je obrisan.`) + wipedText(res));
-            await loadData();
-        } catch (err) {
-            say(err?.response?.data?.error || 'Brisanje nije uspjelo.', 'danger');
-        }
     };
 
     /* ---------- Tip materijala ---------- */
@@ -255,39 +221,6 @@ export default function MaterialsPage() {
             await loadData();
         } catch (err) {
             say(err?.response?.data?.error || 'Brisanje tipa nije uspjelo.', 'danger');
-        }
-    };
-
-    /* ---------- Stanje ---------- */
-    const openStock = (row, mode) => {
-        setDetail(null);
-        setFormError('');
-        setStockForm({ row, mode, quantity: '', unitPrice: row.avgBuyPrice ? String(Number(row.avgBuyPrice.toFixed(4))).replace('.', ',') : '', note: '' });
-    };
-
-    const saveStock = async (e) => {
-        e.preventDefault();
-        const quantity = parseInput(stockForm.quantity);
-        const unitPrice = stockForm.unitPrice === '' ? 0 : parseInput(stockForm.unitPrice);
-        if (!(quantity > 0)) return setFormError('Upiši količinu u kg (veću od 0).');
-        if (Number.isNaN(unitPrice)) return setFormError('Cijena mora biti broj.');
-        setSaving(true);
-        setFormError('');
-        try {
-            await api.post(stockForm.mode === 'in' ? '/inventory/transactions/purchase' : '/inventory/transactions/sale', {
-                materialId: stockForm.row.materialId,
-                quantity,
-                unitPrice,
-                note: stockForm.note.trim() || null,
-            });
-            say(`${stockForm.mode === 'in' ? 'Dodano' : 'Skinuto'} ${fmtNum(quantity, 2)} kg — ${stockForm.row.materialName}.`);
-            setStockForm(null);
-            await loadData();
-        } catch (err) {
-            const msg = err?.response?.data?.error || '';
-            setFormError(msg.startsWith('Insufficient stock') ? 'Nema toliko na stanju na ovoj lokaciji.' : msg || 'Promjena stanja nije uspjela.');
-        } finally {
-            setSaving(false);
         }
     };
 
@@ -402,7 +335,7 @@ export default function MaterialsPage() {
                                             const code = displayCode(row.code);
                                             const state = stockState(row.stockKg);
                                             return (
-                                                <tr key={row.materialId} className="mat-row" onClick={() => setDetail(row)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setDetail(row); }} aria-label={`${row.materialName}, otvori detalje`}>
+                                                <tr key={row.materialId} className="mat-row" onClick={() => router.push(`/inventory/${row.materialId}`)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') router.push(`/inventory/${row.materialId}`); }} aria-label={`${row.materialName}, otvori stranicu materijala`}>
                                                     <td>
                                                         <div style={{ fontWeight: 500 }}>{row.materialName}</div>
                                                         {code && <div className="muted" style={{ fontSize: 12 }}>{code}</div>}
@@ -424,33 +357,8 @@ export default function MaterialsPage() {
                 </div>
             )}
 
-            {/* ---------- Detalj materijala: sve akcije na jednom mjestu ---------- */}
-            <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title={detail?.materialName} subtitle={detail ? `${detail.category}${displayCode(detail.code) ? ` · šifra ${displayCode(detail.code)}` : ''}` : ''} width={520}>
-                {detail && (
-                    <div className="stack" style={{ gap: 16 }}>
-                        <div className="mat-card-art mat-detail-art" style={{ background: metalPalette(detail.category).bg }}>
-                            <span className="mat-badge" data-state={stockState(detail.stockKg)}>{STOCK_LABEL[stockState(detail.stockKg)]}</span>
-                            <MetalArt type={detail.category} width={150} />
-                        </div>
-                        <div className="mat-detail-stock">
-                            <span>Na stanju ({locationName || 'sve lokacije'})</span>
-                            <b data-neg={toNum(detail.stockKg) < 0}>{fmtNum(detail.stockKg, 2)} kg</b>
-                            <small>{tons(detail.stockKg)} · otkup {fmtNum(detail.buyPrice, 2)} KM/kg · prodaja {fmtNum(detail.mktPrice, 2)} KM/kg</small>
-                        </div>
-                        <div className="mat-detail-actions">
-                            <Button size="lg" variant="success" icon={PackagePlus} onClick={() => openStock(detail, 'in')}>Dodaj stanje</Button>
-                            <Button size="lg" variant="secondary" icon={PackageMinus} onClick={() => openStock(detail, 'out')}>Skini stanje</Button>
-                        </div>
-                        <div className="row" style={{ justifyContent: 'space-between' }}>
-                            <Button variant="ghost" icon={Trash2} onClick={() => deleteMaterial(detail)} style={{ color: 'var(--danger-ink)' }}>Obriši</Button>
-                            <Button variant="secondary" icon={Pencil} onClick={() => openEditMaterial(detail)}>Uredi materijal</Button>
-                        </div>
-                    </div>
-                )}
-            </Modal>
-
             {/* ---------- Novi / uredi materijal ---------- */}
-            <Modal open={Boolean(materialForm)} onClose={() => !saving && setMaterialForm(null)} title={materialForm?.originalCode ? 'Uredi materijal' : 'Novi materijal'} width={560}>
+            <Modal open={Boolean(materialForm)} onClose={() => !saving && setMaterialForm(null)} title="Novi materijal" width={560}>
                 {materialForm && (
                     <form onSubmit={saveMaterial} className="stack" style={{ gap: 14 }}>
                         <div className="ui-form-grid">
@@ -510,30 +418,6 @@ export default function MaterialsPage() {
                         <div className="ui-modal-footer">
                             <Button variant="secondary" onClick={() => setTypeForm(null)} disabled={saving}>Odustani</Button>
                             <Button type="submit" size="lg" disabled={saving}>{saving ? 'Snimam…' : 'Sačuvaj'}</Button>
-                        </div>
-                    </form>
-                )}
-            </Modal>
-
-            {/* ---------- Dodaj / skini stanje ---------- */}
-            <Modal open={Boolean(stockForm)} onClose={() => !saving && setStockForm(null)} title={stockForm?.mode === 'in' ? 'Dodaj na stanje' : 'Skini sa stanja'} subtitle={stockForm ? `${stockForm.row.materialName} · trenutno ${fmtNum(stockForm.row.stockKg, 2)} kg` : ''} width={480}>
-                {stockForm && (
-                    <form onSubmit={saveStock} className="stack" style={{ gap: 14 }}>
-                        <div className="ui-form-grid">
-                            <Field label="Količina (kg)" required span="all">
-                                <input className="ui-input lg" inputMode="decimal" value={stockForm.quantity} onChange={(e) => setStockForm((p) => ({ ...p, quantity: e.target.value }))} placeholder="npr. 1250" autoFocus />
-                            </Field>
-                            <Field label="Cijena (KM/kg)">
-                                <input className="ui-input lg" inputMode="decimal" value={stockForm.unitPrice} onChange={(e) => setStockForm((p) => ({ ...p, unitPrice: e.target.value }))} />
-                            </Field>
-                            <Field label="Napomena">
-                                <input className="ui-input lg" value={stockForm.note} onChange={(e) => setStockForm((p) => ({ ...p, note: e.target.value }))} placeholder="npr. inventura" />
-                            </Field>
-                        </div>
-                        {formError && <Alert tone="danger">{formError}</Alert>}
-                        <div className="ui-modal-footer">
-                            <Button variant="secondary" onClick={() => setStockForm(null)} disabled={saving}>Odustani</Button>
-                            <Button type="submit" size="lg" variant={stockForm.mode === 'in' ? 'success' : 'primary'} disabled={saving}>{saving ? 'Snimam…' : stockForm.mode === 'in' ? 'Dodaj' : 'Skini'}</Button>
                         </div>
                     </form>
                 )}
@@ -611,21 +495,9 @@ export default function MaterialsPage() {
                 .mat-stock[data-state="neg"] { color: var(--danger-ink); }
                 .mat-price { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
                 .mat-empty { margin: 0; padding: 16px; font-size: 13px; color: var(--text-3); }
-                .mat-card-art { position: relative; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
-                .mat-badge { position: absolute; top: 10px; left: 10px; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #fff; background: #15803d; }
-                .mat-badge[data-state="out"] { background: #64748b; }
-                .mat-badge[data-state="neg"] { background: #dc2626; }
-                .mat-detail-art { height: 140px; }
-                .mat-detail-stock { display: grid; gap: 4px; padding: 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
-                .mat-detail-stock span { font-size: 12.5px; color: var(--text-3); }
-                .mat-detail-stock b { font-size: 30px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-                .mat-detail-stock b[data-neg="true"] { color: var(--danger-ink); }
-                .mat-detail-stock small { font-size: 12.5px; color: var(--text-3); }
-                .mat-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
                 @media (max-width: 560px) {
                     .mat-board { grid-template-columns: 1fr; }
                     .mat-toolbar-end { margin-left: 0; }
-                    .mat-detail-actions { grid-template-columns: 1fr; }
                 }
             `}</style>
         </div>

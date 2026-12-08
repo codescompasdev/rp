@@ -61,6 +61,11 @@ function buildTicketsWhere(req) {
   if (contractId) {
     where.contractId = String(contractId);
   }
+  // stranica materijala: ko je koliko tog materijala donio / kome je otišlo (na izabranoj lokaciji)
+  const materialId = req.query?.materialId;
+  if (materialId) {
+    where.materialId = String(materialId);
+  }
   const df = req.query?.dateFrom;
   const dt = req.query?.dateTo;
   if (df || dt) {
