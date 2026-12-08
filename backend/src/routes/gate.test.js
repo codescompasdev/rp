@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { switchDirection } from './gate.js';
+import { buildTicketsWhere, switchDirection } from './gate.js';
 
 test('ulaz -> izlaz zadržava redoslijed mjerenja (pun/prazan se zamijene)', () => {
   // kreirano kao ULAZ, ali kamion je došao prazan (1. = 8000) i otišao pun (2. = 20000)
@@ -32,4 +32,15 @@ test('auto: teže mjerenje je puno vozilo', async () => {
 test('auto -> ulaz zadržava 1. mjerenje kao bruto, auto -> izlaz ga prebaci u taru', () => {
   assert.deepEqual(switchDirection({ type: 'AUTO', gross: 15000, tare: 0, pricePerKg: 0 }, 'IN'), { type: 'IN', gross: 15000, tare: 0, net: 0, total: 0, status: 'Bruto završeno' });
   assert.deepEqual(switchDirection({ type: 'AUTO', gross: 15000, tare: 0, pricePerKg: 0 }, 'OUT'), { type: 'OUT', gross: 0, tare: 15000, net: 0, total: 0, status: 'Tara završena' });
+});
+
+test('filter vaganja: materijal na lokaciji; fizičko lice po imenu bez firme i sa svih lokacija za admina', () => {
+  assert.deepEqual(
+    buildTicketsWhere({ activeCompanyId: 'pale', query: { materialId: 'm1' } }),
+    { companyId: 'pale', materialId: 'm1' },
+  );
+  assert.deepEqual(
+    buildTicketsWhere({ activeCompanyId: 'pale', userRole: 'admin', query: { driver: ' Nedžad Hodžić ' } }),
+    { driver: { equals: 'Nedžad Hodžić', mode: 'insensitive' }, supplierId: null },
+  );
 });

@@ -157,6 +157,141 @@ router.get('/dashboard', requireOwnerReview, async (req, res) => {
  * Pregled poslovanja za vlasnika — sve vrijednosti iz stvarnih tiketa, skladišta i narudžbi.
  * Query: from, to (YYYY-MM-DD, lokalno vrijeme). Default: zadnjih 30 dana.
  */
+/**
+ * Zarada po materijalu: prosječna otkupna i prodajna cijena i ostvarena razlika (ukupno i po mjesecu).
+ * Ostvareno = prodaja − prodata količina × prosječna otkupna cijena u periodu
+ * (bez otkupa sa cijenom u periodu: prosječna nabavna cijena sa stanja). Vaganja bez cijene ne kvare prosjek.
+ */
+export function computeMargins(tickets, stockRows) {
+  const mats = new Map();
+  const matOf = (id, material) => {
+    if (!mats.has(id)) {
+      mats.set(id, {
+        materialId: id, code: material?.code || '', name: material?.name || '',
+        inKg: 0, inPricedKg: 0, inKm: 0, outKg: 0, outPricedKg: 0, outKm: 0, stockKg: 0, stockValue: 0, months: new Map(),
+      });
+    }
+    return mats.get(id);
+  };
+  for (const t of tickets) {
+    const kind = classifyTicket(t);
+    if (!kind) continue;
+    const side = kind === 'in' || kind === 'pos' ? 'in' : 'out';
+    const net = toNumber(t.net);
+    const total = toNumber(t.total);
+    const m = matOf(t.materialId, t.material);
+    const month = ymdInTz(new Date(t.date)).slice(0, 7);
+    if (!m.months.has(month)) m.months.set(month, { month, inKg: 0, inPricedKg: 0, inKm: 0, outKg: 0, outPricedKg: 0, outKm: 0 });
+    const mo = m.months.get(month);
+    for (const row of [m, mo]) {
+      row[`${side}Kg`] += net;
+      if (total > 0) {
+        row[`${side}PricedKg`] += net;
+        row[`${side}Km`] += total;
+      }
+    }
+  }
+  for (const s of stockRows) {
+    const m = matOf(s.materialId, s.material);
+    m.stockKg += toNumber(s.stockKg);
+    m.stockValue += Math.max(0, toNumber(s.stockKg)) * toNumber(s.avgBuyPrice);
+  }
+
+  const monthTotals = new Map();
+  const materials = [...mats.values()]
+    .filter((m) => m.inKg || m.outKg || Math.abs(m.stockKg) > 0.009)
+    .map((m) => {
+      const avgBuy = m.inPricedKg > 0 ? m.inKm / m.inPricedKg : (m.stockKg > 0 ? m.stockValue / m.stockKg : 0);
+      const avgSell = m.outPricedKg > 0 ? m.outKm / m.outPricedKg : 0;
+      const cost = m.outPricedKg * avgBuy;
+      const months = [...m.months.values()].sort((a, b) => a.month.localeCompare(b.month)).map((mo) => {
+        const moCost = mo.outPricedKg * avgBuy;
+        const tot = monthTotals.get(mo.month) || { month: mo.month, revenue: 0, cost: 0, realized: 0, boughtKm: 0 };
+        tot.revenue += mo.outKm;
+        tot.cost += moCost;
+        tot.realized += mo.outKm - moCost;
+        tot.boughtKm += mo.inKm;
+        monthTotals.set(mo.month, tot);
+        return {
+          month: mo.month,
+          inKg: round2(mo.inKg),
+          inKm: round2(mo.inKm),
+          avgBuy: mo.inPricedKg > 0 ? round2(mo.inKm / mo.inPricedKg) : null,
+          outKg: round2(mo.outKg),
+          outKm: round2(mo.outKm),
+          avgSell: mo.outPricedKg > 0 ? round2(mo.outKm / mo.outPricedKg) : null,
+          realized: round2(mo.outKm - moCost),
+        };
+      });
+      return {
+        materialId: m.materialId, code: m.code, name: m.name,
+        inKg: round2(m.inKg), inKm: round2(m.inKm), outKg: round2(m.outKg), outKm: round2(m.outKm),
+        avgBuy: Math.round(avgBuy * 10000) / 10000,
+        avgSell: Math.round(avgSell * 10000) / 10000,
+        marginPerKg: m.outPricedKg > 0 ? Math.round((avgSell - avgBuy) * 10000) / 10000 : null,
+        cost: round2(cost),
+        realized: round2(m.outKm - cost),
+        stockKg: round2(m.stockKg),
+        stockValue: round2(m.stockValue),
+        months,
+      };
+    })
+    .sort((a, b) => b.realized - a.realized || b.outKm - a.outKm);
+
+  const sum = (key) => round2(materials.reduce((acc, m) => acc + m[key], 0));
+  return {
+    materials,
+    totals: { revenue: sum('outKm'), bought: sum('inKm'), cost: sum('cost'), realized: sum('realized'), stockValue: sum('stockValue') },
+    months: [...monthTotals.values()].sort((a, b) => a.month.localeCompare(b.month))
+      .map((mo) => ({ month: mo.month, revenue: round2(mo.revenue), cost: round2(mo.cost), realized: round2(mo.realized), bought: round2(mo.boughtKm) })),
+  };
+}
+
+router.get('/margins', requireOwnerReview, async (req, res) => {
+  const todayYmd = ymdInTz(new Date());
+  let to = isValidYmd(req.query.to) ? String(req.query.to) : todayYmd;
+  let from = isValidYmd(req.query.from) ? String(req.query.from) : `${todayYmd.slice(0, 4)}-01-01`;
+  if (from > to) [from, to] = [to, from];
+  const materialId = req.query.materialId ? String(req.query.materialId) : null;
+  const scope = { ...scopedWhere(req), ...(materialId ? { materialId } : {}) };
+  const [tickets, stockRows] = await Promise.all([
+    prisma.weighTicket.findMany({
+      where: { ...scope, type: { in: ['IN', 'OUT', 'POS', 'POS_OUT'] }, date: { gte: zonedDayStart(from), lt: zonedDayStart(addDaysYmd(to, 1)) } },
+      select: { type: true, status: true, net: true, total: true, date: true, materialId: true, material: { select: { code: true, name: true } } },
+    }),
+    prisma.inventoryStock.findMany({
+      where: scope,
+      select: { materialId: true, stockKg: true, avgBuyPrice: true, material: { select: { code: true, name: true } } },
+    }),
+  ]);
+  res.json({ data: { from, to, ...computeMargins(tickets, stockRows) } });
+});
+
+/** Izvoz za knjigovodstvo: sva završena vaganja, otkupi i maloprodaja u mjesecu (izabrana lokacija). */
+router.get('/export', requireOwnerReview, async (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : ymdInTz(new Date()).slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const tickets = await prisma.weighTicket.findMany({
+    where: {
+      ...scopedWhere(req),
+      type: { in: ['IN', 'OUT', 'POS', 'POS_OUT'] },
+      date: { gte: zonedDayStart(`${month}-01`), lt: zonedDayStart(nextMonth) },
+    },
+    include: {
+      material: { select: { code: true, name: true } },
+      supplier: { select: { code: true, name: true, jib: true, pdv: true } },
+    },
+    orderBy: { date: 'asc' },
+  });
+  const companies = await prisma.company.findMany({ select: { id: true, name: true } });
+  const companyName = new Map(companies.map((c) => [c.id, c.name]));
+  const rows = tickets
+    .filter((t) => classifyTicket(t))
+    .map((t) => ({ ...t, location: companyName.get(t.companyId) || '' }));
+  res.json({ data: { month, rows } });
+});
+
 router.get('/overview', requireOwnerReview, async (req, res) => {
   const todayYmd = ymdInTz(new Date());
   let to = isValidYmd(req.query.to) ? String(req.query.to) : todayYmd;

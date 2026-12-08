@@ -141,7 +141,8 @@ export default function WalkInPOS({ legal = false }) {
         }));
     };
 
-    const printDirectPurchaseSlip = ({ seller, doc, items, createdAt, slipNo }) => {
+    // declaration: fizičko lice dobija i izjavu o porijeklu robe na drugoj strani (uz isti ispis)
+    const printDirectPurchaseSlip = ({ seller, doc, items, createdAt, slipNo, declaration = false }) => {
         if (typeof window === 'undefined') return;
         const w = window.open('', '_blank', 'width=900,height=700');
         if (!w) return;
@@ -186,6 +187,15 @@ export default function WalkInPOS({ legal = false }) {
                   .sum { margin-top: 10px; display: flex; justify-content: flex-end; font-size: 16px; font-weight: 800; color: #1e3a8a; }
                   .foot { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
                   .box { border: 1px solid #3b82f6; min-height: 42px; padding: 8px; font-size: 16px; }
+                  .decl { page-break-before: always; break-before: page; color: #111827; font-size: 14px; line-height: 1.55; }
+                  .decl h1 { font-size: 22px; text-align: center; margin: 8px 0 18px; letter-spacing: .5px; }
+                  .decl p { margin: 0 0 12px; }
+                  .decl .fill { display: inline-block; min-width: 260px; border-bottom: 1px solid #111827; font-weight: 700; }
+                  .decl table { font-size: 14px; color: #111827; margin: 10px 0 16px; }
+                  .decl th, .decl td { border: 1px solid #9ca3af; }
+                  .decl .origin { border-bottom: 1px solid #111827; height: 28px; margin-bottom: 8px; }
+                  .decl .sign { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px; font-size: 13px; }
+                  .decl .sign div { border-top: 1px solid #111827; padding-top: 6px; text-align: center; }
                 </style>
               </head>
               <body>
@@ -222,6 +232,26 @@ export default function WalkInPOS({ legal = false }) {
                     <div class="box">Primio: ${htmlEscape(doc || '')}</div>
                   </div>
                 </div>
+                ${declaration ? `
+                <div class="decl">
+                  <h1>IZJAVA O PORIJEKLU ROBE</h1>
+                  <p>Ja, <span class="fill">${htmlEscape(seller || '')}</span>, broj lične karte <span class="fill" style="min-width:160px">${htmlEscape(doc || '')}</span>,</p>
+                  <p>izjavljujem pod punom materijalnom i krivičnom odgovornošću da je dolje navedena roba, prodata dana ${htmlEscape(issuedAt.toLocaleDateString('de-DE'))} kupcu MILKUS d.o.o. (dokument № ${htmlEscape(slipNo || '')}), moje vlasništvo, da nije pribavljena krivičnim djelom i da ne potiče sa javnih površina, infrastrukture niti tuđe imovine.</p>
+                  <table>
+                    <thead><tr><th style="width:46px">R.br</th><th>Naziv robe</th><th style="width:140px">Neto (kg)</th></tr></thead>
+                    <tbody>
+                      ${normalizedItems.map((row, idx) => `<tr><td>${idx + 1}.</td><td>${htmlEscape(row.materialName || row.materialCode || '-')}</td><td class="right">${Number(row.weightKg || 0).toLocaleString('de-DE')}</td></tr>`).join('')}
+                    </tbody>
+                  </table>
+                  <p>Roba potiče iz (npr. domaćinstvo, rušenje objekta, otpad iz radionice):</p>
+                  <div class="origin"></div>
+                  <div class="origin"></div>
+                  <div class="sign">
+                    <div>Mjesto i datum</div>
+                    <div>Potpis prodavca</div>
+                    <div>Preuzeo (radnik)</div>
+                  </div>
+                </div>` : ''}
               </body>
             </html>
         `);
@@ -250,6 +280,7 @@ export default function WalkInPOS({ legal = false }) {
             createdAt: first.date || first.createdAt || new Date().toISOString(),
             slipNo: first.code || '',
             items: ticketsToPrintItems(sorted),
+            declaration: !first.supplierId,
         });
     };
 
@@ -374,6 +405,7 @@ export default function WalkInPOS({ legal = false }) {
                 items: printItems,
                 createdAt,
                 slipNo: displaySlipNo,
+                declaration: !legal,
             });
             setRows([]);
             setSellerName('');

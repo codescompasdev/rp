@@ -98,6 +98,14 @@ export function fmtDayShort(ymd) {
     return `${d}.${m}.`;
 }
 
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec'];
+
+/** "2026-03" -> "Mar 26" */
+export function fmtMonth(ym) {
+    const s = String(ym || '');
+    return `${MONTH_SHORT[Number(s.slice(5, 7)) - 1] || s} ${s.slice(2, 4)}`;
+}
+
 export function localYmd(d = new Date()) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');

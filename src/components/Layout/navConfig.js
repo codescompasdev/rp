@@ -4,9 +4,11 @@ import {
     Boxes,
     Briefcase,
     Building2,
+    BellRing,
     CalendarClock,
     ClipboardList,
     Factory,
+    FileSpreadsheet,
     Folder,
     HandCoins,
     History,
@@ -18,6 +20,7 @@ import {
     ShieldCheck,
     Star,
     Store,
+    TrendingUp,
     Truck,
     Users,
     Warehouse,
@@ -41,9 +44,12 @@ export const PAGES = {
     '/sales': { name: 'Prodajni nalozi', icon: PackageCheck, desc: 'Nalozi i izdavanje robe', roles: ['owner'] },
     '/dashboard': { name: 'Pregled poslovanja', icon: LayoutDashboard, desc: 'Brojke, tok robe i narudžbe', roles: ['owner'] },
     '/reports': { name: 'Analitika ulaz/izlaz', icon: BarChart3, desc: 'Kretanje po danima i štampa', roles: ['owner'] },
+    '/reports/margins': { name: 'Zarada po materijalu', icon: TrendingUp, desc: 'Otkup vs prodaja, razlika po mjesecu', roles: ['owner'] },
+    '/reports/export': { name: 'Izvoz za knjigovodstvo', icon: FileSpreadsheet, desc: 'Mjesečni Excel ulaza, izlaza i isplata', roles: ['owner'] },
     '/system/users': { name: 'Korisnici', icon: Users, desc: 'Pristup, uloge i PIN', roles: ['owner'] },
     '/system/messages': { name: 'Kontakt poruke', icon: Mail, desc: 'Upiti sa web stranice', roles: ['owner'] },
     '/system/logs': { name: 'Dnevnik radnji', icon: History, desc: 'Ko je šta radio i kada', roles: ['owner'] },
+    '/system/alerts': { name: 'Upozorenja', icon: BellRing, desc: 'Pravila i obavještenja vlasniku', roles: ['owner'] },
     '/system/modules': { name: 'Uredi module', icon: LayoutDashboard, desc: 'Grupisanje stranica u meniju', roles: ['owner'], hidden: true },
 };
 
@@ -70,8 +76,8 @@ export const DEFAULT_MODULES = [
     { id: 'skladiste', title: 'Skladište', icon: 'Boxes', color: 'amber', items: ['/inventory', '/inventory/transactions'] },
     { id: 'nabava', title: 'Nabava', icon: 'Factory', color: 'teal', items: ['/sourcing/suppliers', '/sourcing/contracts'] },
     { id: 'prodaja', title: 'Prodaja', icon: 'Truck', color: 'rust', items: ['/gate/retail', '/sales'] },
-    { id: 'pregled', title: 'Pregled', icon: 'LayoutDashboard', color: 'indigo', items: ['/dashboard', '/reports'] },
-    { id: 'admin', title: 'Administracija', icon: 'ShieldCheck', color: 'gray', items: ['/system/users', '/system/messages', '/system/logs'] },
+    { id: 'pregled', title: 'Pregled', icon: 'LayoutDashboard', color: 'indigo', items: ['/dashboard', '/reports', '/reports/margins', '/reports/export'] },
+    { id: 'admin', title: 'Administracija', icon: 'ShieldCheck', color: 'gray', items: ['/system/users', '/system/messages', '/system/logs', '/system/alerts'] },
 ];
 
 const canSee = (page, role) => !page.hidden && (!role || !page.roles || page.roles.includes(role));

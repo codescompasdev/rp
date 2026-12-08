@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { authMiddleware, requireRoles } from '../middleware/auth.js';
 import { getPushPublicKey, isPushConfigured } from '../services/notificationService.js';
+import { ALERT_RULES_KEY, cleanAlertRules, loadAlertRules } from '../services/alerts.js';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -344,6 +345,24 @@ router.put('/settings/nav-modules', authMiddleware, requireRoles('admin', 'manag
     return res.json({ data: row.value });
   } catch {
     return res.status(500).json({ error: 'Moduli nisu sačuvani. Na serveru treba pokrenuti "npx prisma db push" u backend folderu.' });
+  }
+});
+
+router.get('/settings/alert-rules', authMiddleware, requireRoles('admin', 'manager'), async (_req, res) => {
+  res.json({ data: await loadAlertRules(prisma) });
+});
+
+router.put('/settings/alert-rules', authMiddleware, requireRoles('admin', 'manager'), async (req, res) => {
+  const rules = cleanAlertRules(req.body || {});
+  try {
+    await prisma.appSetting.upsert({
+      where: { key: ALERT_RULES_KEY },
+      create: { key: ALERT_RULES_KEY, value: rules },
+      update: { value: rules },
+    });
+    return res.json({ data: rules });
+  } catch {
+    return res.status(500).json({ error: 'Pravila nisu sačuvana. Na serveru treba pokrenuti "npx prisma db push" u backend folderu.' });
   }
 });
 

@@ -5,6 +5,7 @@ import { authMiddleware, requireLocation } from '../middleware/auth.js';
 import { applyInbound, applyOutbound } from '../services/stockLedger.js';
 import scaleSignalService from '../services/scaleSignalService.js';
 import { createNotification } from '../services/notificationService.js';
+import { sendOwnerAlerts } from '../services/alerts.js';
 import { applyContractProgress } from '../services/contractProgress.js';
 
 const router = Router();
@@ -45,9 +46,9 @@ function ymdEnd(ymd) {
   return new Date(y, m - 1, d, 23, 59, 59, 999);
 }
 
-function buildTicketsWhere(req) {
-  // admin vidi vaganja narudžbe/dobavljača sa svih lokacija (nisu vezani za lokaciju)
-  const allCompaniesForPartner = Boolean(req.query?.contractId || req.query?.supplierId) && req.userRole === 'admin';
+export function buildTicketsWhere(req) {
+  // admin vidi vaganja narudžbe/komitenta sa svih lokacija (nisu vezani za lokaciju)
+  const allCompaniesForPartner = Boolean(req.query?.contractId || req.query?.supplierId || req.query?.driver) && req.userRole === 'admin';
   const where = allCompaniesForPartner ? {} : { ...scopedWhere(req) };
   const supplierId = req.query?.supplierId;
   if (supplierId) {
@@ -65,6 +66,12 @@ function buildTicketsWhere(req) {
   const materialId = req.query?.materialId;
   if (materialId) {
     where.materialId = String(materialId);
+  }
+  // kartica fizičkog lica: prodavac po imenu, bez firme (vozač firme nije prodavac)
+  const driver = String(req.query?.driver || '').trim();
+  if (driver) {
+    where.driver = { equals: driver, mode: 'insensitive' };
+    where.supplierId = null;
   }
   const df = req.query?.dateFrom;
   const dt = req.query?.dateTo;
@@ -627,10 +634,27 @@ router.post('/tickets/:id/void', async (req, res) => {
 
       throw new Error('Tiket nije zatvoren. Koristi otkazivanje umjesto storna.');
     });
+    if (!isTerminalCancelledOrVoid(anchor.status)) {
+      const voided = data?.voidedTickets || [data];
+      await sendOwnerAlerts(prisma, {
+        kind: 'storno',
+        code: anchor.code,
+        partner: voided[0]?.supplier?.name || anchor.driver || '',
+        totalKm: voided.reduce((sum, row) => sum + toNumber(row?.total, 0), 0),
+        user: req.userName,
+      }, anchor.companyId || null);
+    }
     return res.json({ data });
   } catch (error) {
     const msg = error?.message || 'Storno nije uspjelo.';
     if (String(msg).startsWith('Insufficient stock')) {
+      await sendOwnerAlerts(prisma, {
+        kind: 'no_stock',
+        what: `Storno ${anchor.code} · ${anchor.material?.name || 'materijal'}`,
+        requestedKg: error.requestedKg,
+        availableKg: error.availableKg,
+        user: req.userName,
+      }, anchor.companyId || null);
       return res.status(400).json({ error: 'Nedovoljno stanja za storno (povrat na skladište).' });
     }
     return res.status(400).json({ error: msg });
@@ -667,10 +691,25 @@ router.post('/walk-in/void-group', async (req, res) => {
       }
       return { voidedTickets: results, slipGroupId };
     });
+    const first = data.voidedTickets[0];
+    await sendOwnerAlerts(prisma, {
+      kind: 'storno',
+      code: `otkup ${first?.code || slipGroupId}`,
+      partner: first?.supplier?.name || first?.driver || '',
+      totalKm: data.voidedTickets.reduce((sum, row) => sum + toNumber(row?.total, 0), 0),
+      user: req.userName,
+    }, first?.companyId || null);
     return res.json({ data });
   } catch (error) {
     const msg = error?.message || 'Storno grupe nije uspjelo.';
     if (String(msg).startsWith('Insufficient stock')) {
+      await sendOwnerAlerts(prisma, {
+        kind: 'no_stock',
+        what: `Storno otkupa (list ${slipGroupId})`,
+        requestedKg: error.requestedKg,
+        availableKg: error.availableKg,
+        user: req.userName,
+      }, req.activeCompanyId || req.userCompanyId || null);
       return res.status(400).json({ error: 'Nedovoljno stanja za storno.' });
     }
     return res.status(400).json({ error: msg });
@@ -1045,9 +1084,39 @@ router.post('/tickets/:id/close', async (req, res) => {
       });
     }
 
+    // upozorenja vlasniku: tara kamiona van uobičajene (medijana zadnjih zatvaranja istih tablica) i cijena van cjenovnika
+    const plate = String(data.plate || '').trim();
+    const previousTares = plate
+      ? await prisma.weighTicket.findMany({
+        where: { plate, id: { not: data.id }, status: { in: ['Zatvoren', 'zatvoren'] }, tare: { gt: 0 } },
+        select: { tare: true },
+        orderBy: { date: 'desc' },
+        take: 5,
+      })
+      : [];
+    const tares = previousTares.map((row) => toNumber(row.tare, 0)).sort((a, b) => a - b);
+    const closedMaterial = data.material || ticket.material;
+    await sendOwnerAlerts(prisma, {
+      kind: 'close',
+      code: data.code,
+      plate,
+      tare: data.tare,
+      usualTare: tares.length >= 2 ? tares[Math.floor(tares.length / 2)] : 0,
+      material: closedMaterial?.name || '',
+      price: data.pricePerKg,
+      listPrice: data.type === 'OUT' ? closedMaterial?.basePrice : closedMaterial?.buyPrice,
+    }, data.companyId || null);
+
     return res.json({ data });
   } catch (error) {
     if (String(error?.message || '').startsWith('Insufficient stock')) {
+      await sendOwnerAlerts(prisma, {
+        kind: 'no_stock',
+        what: `Izlaz ${ticket.code} · ${ticket.material?.name || 'materijal'}`,
+        requestedKg: error.requestedKg,
+        availableKg: error.availableKg,
+        user: req.userName,
+      }, ticket.companyId || null);
       return res.status(400).json({
         error: `Nema dovoljno na stanju za izlaz: na ovoj lokaciji ima ${formatKg(error.availableKg)}, a izlaz je ${formatKg(error.requestedKg)}. Provjeri smjer (Ulaz/Izlaz), materijal i lokaciju.`,
       });
@@ -1175,6 +1244,14 @@ router.post('/walk-in/batch', requireLocation, async (req, res) => {
         ticketIds: tickets.map((row) => row.id),
       },
     });
+    await sendOwnerAlerts(prisma, {
+      kind: 'payout',
+      code: displaySlipNo,
+      seller: supplier?.name || driver,
+      user: req.userName,
+      totalKm: tickets.reduce((sum, row) => sum + toNumber(row.total, 0), 0),
+      lines: tickets.map((row) => ({ material: row.material?.name || '', price: row.pricePerKg, listPrice: row.material?.buyPrice })),
+    }, companyId);
     return res.status(201).json({
       data: {
         slipGroupId,
@@ -1251,7 +1328,9 @@ router.post('/retail-sale/batch', requireLocation, async (req, res) => {
           });
         } catch (error) {
           if (String(error?.message || '').startsWith('Insufficient stock')) {
-            throw new Error(`Nedovoljno stanja za ${created.material?.code || 'materijal'} (${created.material?.name || ''}).`);
+            throw Object.assign(new Error(`Nedovoljno stanja za ${created.material?.code || 'materijal'} (${created.material?.name || ''}).`), {
+              noStock: { what: `Maloprodaja · ${created.material?.name || 'materijal'}`, requestedKg: error.requestedKg, availableKg: error.availableKg },
+            });
           }
           throw error;
         }
@@ -1267,6 +1346,9 @@ router.post('/retail-sale/batch', requireLocation, async (req, res) => {
       },
     });
   } catch (error) {
+    if (error?.noStock) {
+      await sendOwnerAlerts(prisma, { kind: 'no_stock', ...error.noStock, user: req.userName }, req.activeCompanyId || req.userCompanyId || null);
+    }
     return res.status(400).json({ error: error?.message || 'Prodaja na malo nije uspjela.' });
   }
 });
@@ -1290,6 +1372,14 @@ router.post('/retail-sale/void-group', async (req, res) => {
       if (!results.length) throw new Error('Sve stavke su već stornirane.');
       return { voidedTickets: results, slipGroupId };
     });
+    const first = data.voidedTickets[0];
+    await sendOwnerAlerts(prisma, {
+      kind: 'storno',
+      code: `maloprodaja ${first?.code || slipGroupId}`,
+      partner: first?.driver || '',
+      totalKm: data.voidedTickets.reduce((sum, row) => sum + toNumber(row?.total, 0), 0),
+      user: req.userName,
+    }, first?.companyId || null);
     return res.json({ data });
   } catch (error) {
     return res.status(400).json({ error: error?.message || 'Storno prodaje nije uspio.' });
@@ -1360,6 +1450,14 @@ router.post('/walk-in', requireLocation, async (req, res) => {
       netKg: toNumber(data.net, 0),
     },
   });
+  await sendOwnerAlerts(prisma, {
+    kind: 'payout',
+    code: data.code,
+    seller: req.body.driver || '',
+    user: req.userName,
+    totalKm: toNumber(data.total, 0),
+    lines: [{ material: data.material?.name || '', price: data.pricePerKg, listPrice: data.material?.buyPrice }],
+  }, companyId);
   res.status(201).json({ data });
 });
 
