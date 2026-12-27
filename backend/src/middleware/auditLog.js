@@ -4,7 +4,7 @@ const prisma = new PrismaClient();
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // automatski/česti pozivi koji nisu radnja korisnika
-const SKIP = [/^\/gate\/scale\/ingest$/, /^\/auth\/refresh$/, /^\/notifications\//, /^\/tracking\/location$/, /^\/public\//, /^\/flota\/(ingest|devices|uploads)/];
+const SKIP = [/^\/gate\/scale\/ingest$/, /^\/auth\/refresh$/, /^\/notifications\//, /^\/tracking\/location$/, /^\/public\//, /^\/flota\/(ingest|devices|uploads|nav)/];
 const SECRET_KEY = /pass|token|secret|^pin/i;
 const MAX_PAYLOAD_CHARS = 20000;
 

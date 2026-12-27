@@ -2,6 +2,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import bcrypt from 'bcryptjs';
@@ -14,7 +15,7 @@ process.env.DATABASE_URL = DB || 'postgresql://niko@127.0.0.1:1/nema';
 process.env.FLEET_DATABASE_URL = process.env.DATABASE_URL;
 const PORT = Number(process.env.FLEET_TEST_PORT || 5599);
 const A = `http://127.0.0.1:${PORT}/api/v1`;
-let proc; let db; const tok = {};
+let proc; let db; const tok = {}; const asked = [];
 const call = async (who, method, path, body, type = 'json') => {
   const r = await fetch(`${A}${path}`, { method, headers: { ...(who ? { Authorization: `Bearer ${tok[who]}` } : {}), ...(body && type === 'json' ? { 'Content-Type': 'application/json' } : {}) }, body: body && type === 'json' ? JSON.stringify(body) : body });
   const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
@@ -35,7 +36,10 @@ test('vozni park od početka do kraja', { skip: !DB && 'nema FLEET_TEST_DATABASE
   db = new pg.Client({ connectionString: DB }); await db.connect();
   await q('TRUNCATE fleet.gps_points, fleet.vehicle_live, fleet.alerts, fleet.vehicles, fleet.drivers, fleet.partners, fleet.parts, fleet.places, fleet.audit_log RESTART IDENTITY CASCADE; DELETE FROM "User"');
   await q('INSERT INTO "User"(id,email,"passwordHash",name,role,"updatedAt") VALUES (\'u1\',\'a@a\',$1,\'Vlasnik\',\'admin\',now()),(\'u2\',\'f@a\',$1,\'Voditelj\',\'fleet\',now()),(\'u3\',\'o@a\',$1,\'Vagar\',\'operator\',now())', [await bcrypt.hash('tajna', 4)]);
-  proc = spawn('node', ['src/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT, JWT_SECRET: 'test', FLEET_UPLOAD_DIR: mkdtempSync(`${tmpdir()}/fleet-`) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  // lažna ruta i pretraga: test ne ide na internet
+  const map = http.createServer((req, res) => { asked.push(req.url); res.end(JSON.stringify(req.url.startsWith('/s') ? { features: [{ properties: { name: 'Željezara', city: 'Zenica', countrycode: 'BA' }, geometry: { coordinates: [17.9, 44.2] } }] } : req.url.includes(';0.00000') ? { code: 'NoRoute' } : { routes: [{ distance: 12345, duration: 600, geometry: { coordinates: [[18.5, 43.8], [17.9, 44.2]] } }] })); });
+  await new Promise((r) => { map.listen(PORT + 1000, '127.0.0.1', r); }); map.unref();
+  proc = spawn('node', ['src/index.js'], { env: { NAV_SEARCH_URL: `http://127.0.0.1:${PORT + 1000}/s`, NAV_ROUTE_URL: `http://127.0.0.1:${PORT + 1000}/r`, ...process.env, DATABASE_URL: DB, PORT, JWT_SECRET: 'test', FLEET_UPLOAD_DIR: mkdtempSync(`${tmpdir()}/fleet-`) }, stdio: ['ignore', 'pipe', 'inherit'] });
   proc.stdout.resume();
   for (let i = 0; i < 60; i += 1) { if (await fetch(`${A}/health`).then((r) => r.ok).catch(() => false)) break; await new Promise((r) => setTimeout(r, 200)); }
   const login = async (who, path, body) => { const r = await call(null, 'POST', path, body); assert.equal(r.status, 200, r.error); tok[who] = r.raw.accessToken; return r.raw.user; };
@@ -78,6 +82,20 @@ test('vozni park od početka do kraja', { skip: !DB && 'nema FLEET_TEST_DATABASE
     assert.equal((await q(`SELECT count(*)::int n FROM fleet.alerts WHERE kind = 'bez_smjene'`))[0].n, 1);
     token = (await ok('d1', 'POST', '/flota/devices', { kind: 'traccar' })).token;
     assert.equal((await q('SELECT 1 FROM fleet.devices WHERE token_sha256 = $1', [Buffer.from(token)])).length, 0);
+  });
+
+  await t.test('rute: samo vozač, provjerene koordinate', async () => {
+    const from = { lat: 43.8, lon: 18.5 };
+    await ok('fleet', 'POST', '/flota/places', { name: 'Plac', lat: 43.8, lon: 18.5 });
+    assert.equal((await ok('d1', 'GET', '/flota/nav/places'))[0].name, 'Plac');
+    assert.equal((await call('vagar', 'GET', '/flota/nav/places')).status, 403);
+    assert.deepEqual(await ok('d1', 'GET', '/flota/nav/search?q=zeljezara'), [{ name: 'Željezara', detail: 'Zenica', lat: 44.2, lon: 17.9 }]);
+    assert.equal((await call('d1', 'GET', '/flota/nav/search?q=a')).status, 400);
+    assert.deepEqual(await ok('d1', 'POST', '/flota/nav/route', { from, to: { lat: 44.2, lon: 17.9 } }), { km: 12.3, minutes: 10, line: [[18.5, 43.8], [17.9, 44.2]] });
+    assert.equal(asked.at(-1).split('?')[0], '/r/18.50000,43.80000;17.90000,44.20000');
+    assert.equal((await call('d1', 'POST', '/flota/nav/route', { from, to: { lat: '1/../x', lon: 1 } })).status, 400);
+    assert.equal((await call('d1', 'POST', '/flota/nav/route', { from })).status, 400);
+    assert.equal((await call('d1', 'POST', '/flota/nav/route', { from, to: { lat: 0, lon: 0 } })).status, 404);
   });
 
   const start = Math.floor(Date.now() / 1000) * 1000 - 3 * 3600e3; // telefon šalje cijele sekunde

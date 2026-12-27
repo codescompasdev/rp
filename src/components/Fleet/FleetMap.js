@@ -25,8 +25,13 @@ function routeData(segments) {
     return { type: 'FeatureCollection', features };
 }
 
-/** markers: { id, lat, lon, label, tone: ink|muted|stop|now, onClick }. Karta se kadrira kad se promijeni fitKey. */
-export default function FleetMap({ markers = [], segments, height = 430, fitKey = '', label = 'Karta' }) {
+const LOCALE = { 'GeolocateControl.FindMyLocation': 'Gdje sam ja', 'GeolocateControl.LocationNotAvailable': 'Lokacija nije dozvoljena', 'AttributionControl.ToggleAttribution': 'Izvor mape' };
+
+/** full = preko cijelog ekrana (vozač): jedan prst pomjera, plava tačka je telefon. pad = koliko mape pokrivaju dugmad.
+    markers: { id, lat, lon, label, tone: ink|muted|stop|now, onClick }. Karta se kadrira kad se promijeni fitKey. */
+export default function FleetMap({ markers = [], segments, height = 430, fitKey = '', label = 'Karta', full = false, pad, onPick, onLocate }) {
+    const events = useRef({});
+    events.current = { onPick, onLocate };
     const box = useRef(null);
     const state = useRef({ map: null, lib: null, pins: new Map(), fitted: null });
     const [ready, setReady] = useState(false);
@@ -39,13 +44,19 @@ export default function FleetMap({ markers = [], segments, height = 430, fitKey 
             if (off) return;
             lib.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
             s.lib = lib;
-            s.map = new lib.Map({ container: box.current, style: STYLE, center: [18.57, 43.82], zoom: 9, cooperativeGestures: window.matchMedia('(pointer: coarse)').matches });
-            s.map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
-            s.map.on('style.load', () => { if (!off) setReady(true); });
+            s.map = new lib.Map({ container: box.current, style: STYLE, center: [18.57, 43.82], zoom: 9, locale: LOCALE, cooperativeGestures: !full && window.matchMedia('(pointer: coarse)').matches, attributionControl: full ? { compact: true, customAttribution: '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">Prijavi grešku na mapi</a>' } : undefined });
+            let locate;
+            if (full) {
+                locate = new lib.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 14 } });
+                locate.on('geolocate', (p) => events.current.onLocate?.({ lat: p.coords.latitude, lon: p.coords.longitude }));
+                s.map.addControl(locate, 'bottom-right');
+                s.map.on('click', (e) => events.current.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+            } else s.map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+            s.map.on('style.load', () => { if (!off) { setReady(true); locate?.trigger(); } });
             s.map.on('error', () => { if (!off && !s.map.isStyleLoaded()) setFailed(true); });
         }).catch(() => { if (!off) setFailed(true); });
         return () => { off = true; s.map?.remove(); s.map = null; s.pins.clear(); s.fitted = null; };
-    }, []);
+    }, [full]);
 
     useEffect(() => {
         const { map } = state.current;
@@ -84,9 +95,9 @@ export default function FleetMap({ markers = [], segments, height = 430, fitKey 
         if (points.length && state.current.fitted !== fitKey) {
             state.current.fitted = fitKey;
             const b = points.reduce((acc, p) => acc.extend(p), new lib.LngLatBounds(points[0], points[0]));
-            map.fitBounds(b, { padding: { top: 70, bottom: 40, left: 50, right: 50 }, maxZoom: 14, duration: 0 });
+            map.fitBounds(b, { padding: { top: 70 + (pad?.top || 0), bottom: (pad ? 80 : 40) + (pad?.bottom || 0), left: 50, right: 50 }, maxZoom: 14, duration: 0 });
         }
-    }, [ready, markers, segments, fitKey]);
+    }, [ready, markers, segments, fitKey, pad]);
 
     return (
         <div className="fl-map" style={{ height }} role="region" aria-label={label}>

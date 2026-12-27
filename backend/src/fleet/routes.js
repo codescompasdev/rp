@@ -9,6 +9,7 @@ import { EVENT_KINDS, RULES, refreshDeadlines, resolve } from './alerts.js';
 import { addOdometer, arrive, audit, closeOrder, completeFuel, computeShift, endShift, lastOdometer, nextCode, openOrder, reportDefect, saveFuel, startShift, toNumber, waitingParts } from './core.js';
 import { computeTripStats } from './tripStats.js';
 import { tokenHash } from './ingest.js';
+import { findRoute, searchPlaces } from './nav.js';
 import { UPLOAD_DIR, receive, savePhoto } from './uploads.js';
 
 const prisma = new PrismaClient();
@@ -83,8 +84,8 @@ router.get('/me', h(async (req) => {
     LEFT JOIN fleet.work_orders w ON w.defect_id = d.id WHERE d.driver_id = $1 AND (d.status <> 'rijesen' OR d.resolved_at > now() - interval '3 days') ORDER BY d.id DESC LIMIT 5`, [driver.id]);
   let live = null;
   if (shift) {
-    const lp = await one('SELECT recorded_at FROM fleet.vehicle_live WHERE shift_id = $1', [shift.id]);
-    live = { ...(await progress(shift.id)), last_point: lp?.recorded_at ?? null };
+    const lp = await one('SELECT recorded_at, lat, lon FROM fleet.vehicle_live WHERE shift_id = $1', [shift.id]);
+    live = { ...(await progress(shift.id)), last_point: lp?.recorded_at ?? null, lat: lp?.lat ?? null, lon: lp?.lon ?? null };
   }
   return { driver: { id: driver.id, full_name: driver.full_name }, notice: { version: settings.privacy_notice_version, text: settings.privacy_notice_text, acknowledged: Boolean(ack) }, shift, live, devices, vehicles, last_vehicle_id: last?.vehicle_id ?? null, defects };
 }));
@@ -94,6 +95,10 @@ router.post('/me/ack', h(async (req) => {
   await one('INSERT INTO fleet.privacy_acks (driver_id, notice_version) SELECT $1, privacy_notice_version FROM fleet.settings ON CONFLICT DO NOTHING RETURNING 1', [d.id]);
   return { ok: true };
 }));
+
+router.get('/nav/places', h(async (req) => { await needDriver(req); return many('SELECT id, name, kind, lat, lon FROM fleet.places WHERE archived_at IS NULL ORDER BY name'); }));
+router.get('/nav/search', h(async (req) => { await needDriver(req); return searchPlaces(req.query.q); }));
+router.post('/nav/route', h(async (req) => { await needDriver(req); return findRoute(req.body?.from, req.body?.to); }));
 
 router.post('/devices', h(async (req) => {
   const d = await needDriver(req);
