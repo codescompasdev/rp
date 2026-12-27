@@ -60,6 +60,7 @@ test('vozni park od početka do kraja', { skip: !DB && 'nema FLEET_TEST_DATABASE
     assert.equal((await call('fleet', 'GET', '/notifications')).status, 200);
     assert.equal((await call('fleet', 'GET', '/settings/nav-modules')).status, 200);
     assert.equal((await call(null, 'GET', '/flota/me')).status, 401);
+    assert.equal((await call(null, 'POST', '/auth/register', { name: 'X', email: 'x@x', password: 'x', role: 'admin' })).status, 401);
     assert.equal((await call('fleet', 'POST', '/flota/drivers', { full_name: 'X', pin: '4411' })).status, 400);
     assert.equal((await call('fleet', 'POST', '/flota/vehicles', { name: 'Dupli', plate: 'T66-T-665' })).status, 409);
   });

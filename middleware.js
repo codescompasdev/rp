@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-const PUBLIC_ROUTES = ['/auth/login', '/auth/register'];
+const PUBLIC_ROUTES = ['/auth/login'];
 const OWNER_ONLY_PREFIXES = ['/sales', '/reports', '/gate/configure', '/system/users', '/system/messages', '/system/logs', '/system/modules', '/system/alerts'];
 
 function decodeRoleFromToken(token) {

@@ -140,40 +140,6 @@ export async function pinUpdate(pinValue, userId = null) {
   return { pinHash };
 }
 
-router.post('/register', async (req, res) => {
-  const { name, email, password, role = 'operator', companyId } = req.body;
-  if (!name || !email || !password) {
-    return res.status(400).json({ error: 'Name, email and password required' });
-  }
-  const normalizedRole = String(role || 'operator').toLowerCase();
-  if (!['admin', 'manager', 'operator'].includes(normalizedRole)) {
-    return res.status(400).json({ error: 'Invalid role' });
-  }
-  if (normalizedRole !== 'admin' && !companyId) {
-    return res.status(400).json({ error: 'companyId is required for manager/operator users' });
-  }
-  if (companyId) {
-    const company = await prisma.company.findUnique({ where: { id: String(companyId) } });
-    if (!company) {
-      return res.status(400).json({ error: 'Invalid companyId' });
-    }
-  }
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return res.status(400).json({ error: 'Email already registered' });
-  const passwordHash = await bcrypt.hash(password, 10);
-  const user = await prisma.user.create({
-    data: { name, email, passwordHash, role: normalizedRole, companyId: companyId || null },
-    include: { company: { select: { id: true, code: true, name: true } } },
-  });
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
-  res.status(201).json({
-    accessToken,
-    refreshToken,
-    user: toAuthUser(user),
-  });
-});
-
 router.get('/users', authMiddleware, requireAdmin, async (_req, res) => {
   const data = await prisma.user.findMany({
     include: { company: { select: { id: true, code: true, name: true } } },

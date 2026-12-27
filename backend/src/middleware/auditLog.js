@@ -13,7 +13,6 @@ const ACTIONS = [
   ['POST', '/auth/login', 'Prijava (email)'],
   ['POST', '/auth/pin-login', 'Prijava (PIN)'],
   ['POST', '/auth/logout', 'Odjava'],
-  ['POST', '/auth/register', 'Registracija'],
   ['POST', '/auth/users', 'Novi korisnik'],
   ['PUT', '/auth/users/:id', 'Izmjena korisnika'],
   ['DELETE', '/auth/users/:id', 'Brisanje korisnika'],

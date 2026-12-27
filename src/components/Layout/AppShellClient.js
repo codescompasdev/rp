@@ -9,7 +9,7 @@ import ResponsiveTables from './ResponsiveTables';
 import { isAuthenticated } from '@/lib/authStorage';
 import { getCurrentRole } from '@/lib/userRole';
 
-const PUBLIC_ROUTES = ['/auth/login', '/auth/register'];
+const PUBLIC_ROUTES = ['/auth/login'];
 const COLLAPSE_KEY = 'sidebar-collapsed';
 
 export default function AppShellClient({ children }) {
