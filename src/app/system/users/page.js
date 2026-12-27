@@ -21,19 +21,21 @@ import Select from '@/components/UI/Select';
 
 // ekrani koje backend pušta samo adminu (ostalo prati uloge iz navigacije)
 const ADMIN_ONLY_PATHS = new Set(['/system/users', '/system/logs']);
-const APP_ROLE = { admin: 'owner', manager: 'owner', operator: 'worker' };
+const APP_ROLE = { admin: 'owner', manager: 'owner', operator: 'worker', fleet: 'fleet' };
 
 /** Za svaku ulogu: koje kartice modula vidi (izvedeno iz stvarne navigacije, ne ručno). */
 function accessFor(group, role) {
     const appRole = APP_ROLE[role];
     const groupOk = !group.roles || group.roles.includes(appRole);
     const items = group.items.filter((item) => groupOk
-        && (!item.roles || item.roles.includes(appRole))
+        && (item.roles ? item.roles.includes(appRole) : appRole !== 'fleet')
         && (role === 'admin' || !ADMIN_ONLY_PATHS.has(item.path)));
     const level = items.length === 0 ? 'none' : items.length === group.items.length ? 'full' : 'part';
     return { level, names: items.map((i) => i.name) };
 }
 const ACCESS_LABEL = { full: ['Sve', 'success'], part: ['Dio', 'warning'], none: ['Nema', 'neutral'] };
+
+const NEEDS_LOCATION = ['manager', 'operator'];
 
 const initialForm = {
     id: '',
@@ -51,6 +53,8 @@ const ROLE_META = {
     admin: { label: 'Admin', tone: 'violet', hint: 'Sve lokacije, puna prava' },
     manager: { label: 'Manager', tone: 'info', hint: 'Vlasnički pregled za svoju lokaciju' },
     operator: { label: 'Operator', tone: 'neutral', hint: 'Rad na vagi i skladištu' },
+    fleet: { label: 'Voditelj parka', tone: 'warning', hint: 'Vidi samo vozni park: vozila, vozače, dijelove i rokove' },
+    driver: { label: 'Vozač', tone: 'success', hint: 'Vidi samo svoju smjenu na telefonu. Novi vozač se dodaje u Vozni park, Vozači.' },
 };
 
 function initials(name) {
@@ -133,7 +137,7 @@ export default function SystemUsersPage() {
                 name: form.name,
                 email: form.email,
                 role: form.role,
-                companyId: form.role === 'admin' ? null : (form.companyId || null),
+                companyId: !NEEDS_LOCATION.includes(form.role) ? null : (form.companyId || null),
             };
             if (!editing || form.password.trim()) {
                 payload.password = form.password;
@@ -244,7 +248,7 @@ export default function SystemUsersPage() {
                                                     {user.hasPin ? <Badge tone="success">PIN</Badge> : <Badge tone="outline">bez PIN-a</Badge>}
                                                 </div>
                                             </td>
-                                            <td>{user.companyId ? (locationLabelById.get(user.companyId) || user.companyId) : <span className="muted">Sve lokacije</span>}</td>
+                                            <td>{user.companyId ? (locationLabelById.get(user.companyId) || user.companyId) : <span className="muted">{ROLE_META[user.role] && user.role !== 'admin' ? 'Vozni park' : 'Sve lokacije'}</span>}</td>
                                             <td>
                                                 <div className="row" style={{ gap: 2, justifyContent: 'flex-end' }}>
                                                     <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Uredi ${user.email}`} title="Uredi" onClick={() => startEdit(user)} />
@@ -266,14 +270,14 @@ export default function SystemUsersPage() {
                         <thead>
                             <tr>
                                 <th>Modul</th>
-                                {['admin', 'manager', 'operator'].map((role) => <th key={role}>{ROLE_META[role].label}</th>)}
+                                {['admin', 'manager', 'operator', 'fleet'].map((role) => <th key={role}>{ROLE_META[role].label}</th>)}
                             </tr>
                         </thead>
                         <tbody>
                             {NAV_GROUPS.map((group) => (
                                 <tr key={group.id}>
                                     <td style={{ fontWeight: 500 }}>{group.title}</td>
-                                    {['admin', 'manager', 'operator'].map((role) => {
+                                    {['admin', 'manager', 'operator', 'fleet'].map((role) => {
                                         const access = accessFor(group, role);
                                         const [label, tone] = ACCESS_LABEL[access.level];
                                         return (
@@ -335,9 +339,11 @@ export default function SystemUsersPage() {
                                 <option value="operator">Operator</option>
                                 <option value="manager">Manager</option>
                                 <option value="admin">Admin</option>
+                                <option value="fleet">Voditelj voznog parka</option>
+                                {form.role === 'driver' && <option value="driver">Vozač</option>}
                             </Select>
                         </Field>
-                        {form.role !== 'admin' ? (
+                        {NEEDS_LOCATION.includes(form.role) ? (
                             <Field label="Lokacija" required>
                                 <Select className="ui-input" value={form.companyId} onChange={(e) => setForm((prev) => ({ ...prev, companyId: e.target.value }))} required>
                                     {locations.map((location) => (
@@ -348,7 +354,7 @@ export default function SystemUsersPage() {
                                 </Select>
                             </Field>
                         ) : (
-                            <Field label="Lokacija"><div className="ui-input" style={{ display: 'flex', alignItems: 'center', background: 'var(--surface-2)' }}>Sve lokacije</div></Field>
+                            <Field label="Lokacija"><div className="ui-input" style={{ display: 'flex', alignItems: 'center', background: 'var(--surface-2)' }}>{form.role === 'admin' ? 'Sve lokacije' : 'Ne treba za vozni park'}</div></Field>
                         )}
                     </div>
                     {formError && <Alert tone="danger" style={{ marginTop: 14 }}>{formError}</Alert>}

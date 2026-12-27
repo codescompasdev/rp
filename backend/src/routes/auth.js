@@ -9,6 +9,9 @@ const router = Router();
 const prisma = new PrismaClient();
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || `${JWT_SECRET}-refresh`;
 
+// fleet = voditelj voznog parka, driver = vozač; vide samo vozni park (vidi middleware/auth.js)
+const USER_ROLES = ['admin', 'manager', 'operator', 'fleet', 'driver'];
+
 function requireAdmin(req, res, next) {
   if (req.userRole !== 'admin') {
     return res.status(403).json({ error: 'Admin access required' });
@@ -124,7 +127,7 @@ router.post('/pin-login', async (req, res) => {
 });
 
 // PIN je jedinstven jer se prijava radi samo PIN-om
-async function pinUpdate(pinValue, userId = null) {
+export async function pinUpdate(pinValue, userId = null) {
   const pin = parsePin(pinValue);
   if (!pin) return { pinHash: null };
   const pinHash = pinDigest(pin);
@@ -185,10 +188,10 @@ router.post('/users', authMiddleware, requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Name, email and password required' });
   }
   const normalizedRole = String(role || 'operator').toLowerCase();
-  if (!['admin', 'manager', 'operator'].includes(normalizedRole)) {
+  if (!USER_ROLES.includes(normalizedRole)) {
     return res.status(400).json({ error: 'Invalid role' });
   }
-  if (normalizedRole !== 'admin' && !companyId) {
+  if (['manager', 'operator'].includes(normalizedRole) && !companyId) {
     return res.status(400).json({ error: 'companyId is required for manager/operator users' });
   }
   if (companyId) {
@@ -236,7 +239,7 @@ router.put('/users/:id', authMiddleware, requireAdmin, async (req, res) => {
   }
   if (role !== undefined) {
     const normalizedRole = String(role).toLowerCase();
-    if (!['admin', 'manager', 'operator'].includes(normalizedRole)) {
+    if (!USER_ROLES.includes(normalizedRole)) {
       return res.status(400).json({ error: 'Invalid role' });
     }
     data.role = normalizedRole;

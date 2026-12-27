@@ -30,6 +30,8 @@ export function getCurrentRole() {
     const payload = decodePayload(token);
     const backendRole = String(payload?.role || '').toLowerCase();
 
+    if (backendRole === 'fleet' || backendRole === 'driver') return backendRole;
+
     const override = localStorage.getItem(ROLE_OVERRIDE_KEY);
     if (backendRole === 'admin' && VALID_APP_ROLES.has(override)) {
         return override;
@@ -39,7 +41,7 @@ export function getCurrentRole() {
 }
 
 export function getRoleLabel(role) {
-    return role === 'owner' ? 'Vlasnik' : 'Radnik';
+    return { owner: 'Vlasnik', fleet: 'Voditelj voznog parka', driver: 'Vozač' }[role] || 'Radnik';
 }
 
 export function setRoleOverride(role) {

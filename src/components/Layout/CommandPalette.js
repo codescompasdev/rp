@@ -13,6 +13,7 @@ const ACTIONS = [
     { label: 'Novi otkup — fizičko lice', path: '/gate/walk-in', keywords: 'otkup gotovina', roles: ['owner', 'worker'] },
     { label: 'Novi otkup — pravno lice', path: '/gate/walk-in-legal', keywords: 'otkup firma dobavljac', roles: ['owner', 'worker'] },
     { label: 'Nova najava prijema', path: '/gate/announcements/new', keywords: 'najava dolazak', roles: ['owner', 'worker'] },
+    { label: 'Nabavka dijela za vozilo', path: '/fleet/nabavka/nova', keywords: 'dio guma naruci kamion', roles: ['owner', 'fleet'] },
     { label: 'Nova prodaja na malo', path: '/gate/retail', keywords: 'prodaja kupac', roles: ['owner', 'worker'] },
 ];
 

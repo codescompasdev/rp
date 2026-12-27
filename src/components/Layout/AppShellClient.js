@@ -43,6 +43,11 @@ export default function AppShellClient({ children }) {
         return <>{children}</>;
     }
 
+    // vozač: jedan ekran bez menija (middleware ga i ne pušta dalje)
+    if (role === 'driver' || pathname === '/fleet/vozac') {
+        return <main className="app-main drv-shell" id="main-content">{children}</main>;
+    }
+
     // bočni meni na računaru; na telefonu i tabletu donja traka (MobileNav)
     return (
         <div className="app-shell">

@@ -15,7 +15,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "node prisma/seed.js",
     "db:studio": "prisma studio",
-    "test": "node --test --test-force-exit src"
+    "test": "node --test --test-force-exit src",
+    "fleet:migrate": "node scripts/fleet-migrate.mjs"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
@@ -26,7 +27,9 @@
     "express-async-errors": "3.1.1",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
+    "pg": "^8.23.1",
     "serialport": "^13.0.0",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.3",
     "web-push": "^3.6.7"
   },

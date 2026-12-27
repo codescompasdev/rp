@@ -134,6 +134,7 @@ const Header = () => {
 
     // LME cijene samo ako postoje u bazi (nema izmišljenih vrijednosti)
     useEffect(() => {
+        if (getCurrentRole() === 'fleet') return undefined; // voditelj parka nema pravo na cijene
         let cancelled = false;
         api.get('/market/lme')
             .then((res) => {
@@ -391,7 +392,7 @@ const Header = () => {
                             </option>
                         ))}
                     </Select>
-                ) : (
+                ) : role === 'fleet' ? null : (
                     <span className="hd-chip hd-hide-mobile" title="Lokacija">
                         {currentLocation ? <span className="hd-live-dot" aria-hidden="true" /> : <MapPin size={14} />}
                         {currentLocation ? currentLocation.name : 'Lokacija automatski dodijeljena'}

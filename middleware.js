@@ -28,9 +28,14 @@ export function middleware(request) {
 
     if (accessToken) {
         const role = decodeRoleFromToken(accessToken);
+        // vozač ima samo svoju stranicu; voditelj parka samo vozni park
+        const isDriverPage = pathname === '/fleet/vozac';
+        if (role === 'driver') return isDriverPage ? NextResponse.next() : NextResponse.redirect(new URL('/fleet/vozac', request.url));
+        const isFleet = pathname === '/fleet' || pathname.startsWith('/fleet/');
+        if (role === 'fleet') return isFleet || pathname === '/' ? NextResponse.next() : NextResponse.redirect(new URL('/fleet', request.url));
         const isOwnerRoute = OWNER_ONLY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
         const isOwner = role === 'admin' || role === 'manager' || role === 'owner';
-        if (isOwnerRoute && !isOwner) {
+        if ((isOwnerRoute || (isFleet && !isDriverPage)) && !isOwner) {
             return NextResponse.redirect(new URL('/gate', request.url));
         }
     }
@@ -39,5 +44,5 @@ export function middleware(request) {
 }
 
 export const config = {
-    matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|pwa-icon.svg|logo.svg|icon.svg|apple-icon.png|icon-192.png|icon-512.png).*)'],
+    matcher: ['/((?!_next/static|maplibre/|_next/image|favicon.ico|manifest.webmanifest|sw.js|pwa-icon.svg|logo.svg|icon.svg|apple-icon.png|icon-192.png|icon-512.png).*)'],
 };

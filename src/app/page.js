@@ -49,7 +49,9 @@ export default function Home() {
                     <p className="home-sub">Izaberi šta radiš. Iste stranice su i u meniju lijevo.</p>
                 </div>
                 <div className="ui-page-actions">
-                    <Link href="/gate" className="ui-btn primary"><Plus size={16} />Novo vaganje</Link>
+                    {role === 'fleet'
+                        ? <Link href="/fleet/nabavka/nova" className="ui-btn primary"><Plus size={16} />Nabavka dijela</Link>
+                        : <Link href="/gate" className="ui-btn primary"><Plus size={16} />Novo vaganje</Link>}
                 </div>
             </div>
 

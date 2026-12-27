@@ -31,6 +31,9 @@ import projectsRoutes from './routes/projects.js';
 import reportsRoutes from './routes/reports.js';
 import systemRoutes from './routes/system.js';
 import yardRoutes from './routes/yard.js';
+import fleetIngest from './fleet/ingest.js';
+import flotaRoutes from './fleet/routes.js';
+import { startFleetJobs } from './fleet/jobs.js';
 import scaleSignalService from './services/scaleSignalService.js';
 import { initSocketServer } from './services/socketServer.js';
 
@@ -51,6 +54,8 @@ app.use('/api/v1/gate', gateRoutes);
 app.use('/api/v1/materials', authMiddleware, materialsRoutes);
 app.use('/api/v1/logistics', authMiddleware, logisticsRoutes);
 app.use('/api/v1/fleet', authMiddleware, fleetRoutes);
+app.use('/api/v1/flota/ingest', fleetIngest); // telefoni: svoj token, bez ERP prijave
+app.use('/api/v1/flota', authMiddleware, flotaRoutes);
 app.use('/api/v1/production', authMiddleware, productionRoutes);
 app.use('/api/v1/warehouse', authMiddleware, warehouseRoutes);
 app.use('/api/v1/sales', authMiddleware, salesRoutes);
@@ -82,6 +87,8 @@ initSocketServer(httpServer);
 httpServer.listen(PORT, () => {
   console.log(`Milkus ERP API running at http://localhost:${PORT}/api/v1`);
 });
+
+startFleetJobs();
 
 scaleSignalService.start().catch((error) => {
   console.error('Scale signal service failed to start', error);

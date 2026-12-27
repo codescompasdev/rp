@@ -4,7 +4,7 @@ const prisma = new PrismaClient();
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // automatski/česti pozivi koji nisu radnja korisnika
-const SKIP = [/^\/gate\/scale\/ingest$/, /^\/auth\/refresh$/, /^\/notifications\//, /^\/tracking\/location$/, /^\/public\//];
+const SKIP = [/^\/gate\/scale\/ingest$/, /^\/auth\/refresh$/, /^\/notifications\//, /^\/tracking\/location$/, /^\/public\//, /^\/flota\/(ingest|devices|uploads)/];
 const SECRET_KEY = /pass|token|secret|^pin/i;
 const MAX_PAYLOAD_CHARS = 20000;
 
@@ -64,6 +64,20 @@ const ACTIONS = [
   ['POST', '/yard/xrf', 'XRF analiza'],
   ['POST', '/documents', 'Novi dokument'],
   ['DELETE', '/documents/:id', 'Brisanje dokumenta'],
+  ['POST', '/flota/shifts/start', 'Vozni park: početak smjene'],
+  ['POST', '/flota/shifts/:id/end', 'Vozni park: kraj smjene'],
+  ['POST', '/flota/fuel', 'Vozni park: sipanje goriva'],
+  ['POST', '/flota/defects', 'Vozni park: prijava kvara'],
+  ['POST', '/flota/orders', 'Vozni park: novi nalog'],
+  ['POST', '/flota/orders/:id/close', 'Vozni park: završen nalog'],
+  ['POST', '/flota/purchases', 'Vozni park: nova nabavka'],
+  ['POST', '/flota/purchases/:id/arrive', 'Vozni park: primljen dio'],
+  ['POST', '/flota/documents', 'Vozni park: dokument'],
+  ['POST', '/flota/vehicles', 'Vozni park: novo vozilo'],
+  ['PATCH', '/flota/vehicles/:id', 'Vozni park: izmjena vozila'],
+  ['POST', '/flota/drivers', 'Vozni park: novi vozač'],
+  ['PATCH', '/flota/drivers/:id', 'Vozni park: izmjena vozača'],
+  ['PATCH', '/flota/settings', 'Vozni park: podešavanja'],
   ['POST', '/tracking/shift/start', 'Početak smjene'],
   ['POST', '/tracking/shift/end', 'Kraj smjene'],
 ].map(([method, path, label]) => ({ method, label, re: new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`) }));

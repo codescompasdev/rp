@@ -9,6 +9,12 @@ function normalizeCompanyHeader(value) {
   return String(value || '').trim();
 }
 
+// voditelj parka i vozač ne smiju do vage, stanja i cijena, ni direktnim pozivom
+const ALLOWED = {
+  fleet: /^\/api\/v1\/(flota|auth|notifications|push|locations|settings\/nav-modules)(\/|\?|$)/,
+  driver: /^\/api\/v1\/(flota|auth)(\/|\?|$)/,
+};
+
 export async function authMiddleware(req, res, next) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) {
@@ -29,12 +35,16 @@ export async function authMiddleware(req, res, next) {
       return res.status(401).json({ error: 'User not found' });
     }
 
+    if (ALLOWED[user.role] && !ALLOWED[user.role].test(req.originalUrl)) {
+      return res.status(403).json({ error: 'Nemaš pristup ovom dijelu sistema.' });
+    }
+
     const requestedCompanyId = normalizeCompanyHeader(req.headers['x-company-id']);
     let activeCompanyId = null;
     if (user.role === 'admin') {
       activeCompanyId = requestedCompanyId || null;
     } else {
-      if (requestedCompanyId && requestedCompanyId !== user.companyId) {
+      if (requestedCompanyId && requestedCompanyId !== user.companyId && !ALLOWED[user.role]) {
         return res.status(403).json({ error: 'Forbidden company scope' });
       }
       activeCompanyId = user.companyId || null;

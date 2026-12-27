@@ -4,31 +4,40 @@ import {
     Boxes,
     Briefcase,
     Building2,
+    Bell,
     BellRing,
     CalendarClock,
+    CircleDot,
+    Coins,
     ClipboardList,
     Factory,
+    FileCheck,
     FileSpreadsheet,
     Folder,
+    Fuel,
     HandCoins,
     History,
     LayoutDashboard,
     Mail,
+    Map,
+    Package,
     PackageCheck,
     Recycle,
     Scale,
     ShieldCheck,
+    ShoppingCart,
     Star,
     Store,
     TrendingUp,
     Truck,
+    UserRound,
     Users,
     Warehouse,
     Wrench,
 } from 'lucide-react';
 
 /**
- * Sve stranice aplikacije. roles: ko vidi stranicu (owner = vlasnik/admin/manager, worker = radnik).
+ * Sve stranice aplikacije. roles: ko vidi stranicu (owner = vlasnik/admin/manager, worker = radnik, fleet = voditelj parka).
  * Middleware i backend i dalje provjeravaju pristup; meni samo sakriva.
  */
 export const PAGES = {
@@ -46,6 +55,18 @@ export const PAGES = {
     '/reports': { name: 'Analitika ulaz/izlaz', icon: BarChart3, desc: 'Kretanje po danima i štampa', roles: ['owner'] },
     '/reports/margins': { name: 'Zarada po materijalu', icon: TrendingUp, desc: 'Otkup vs prodaja, razlika po mjesecu', roles: ['owner'] },
     '/reports/export': { name: 'Izvoz za knjigovodstvo', icon: FileSpreadsheet, desc: 'Mjesečni Excel ulaza, izlaza i isplata', roles: ['owner'] },
+    '/fleet': { name: 'Pregled i karta', icon: Map, desc: 'Gdje su kamioni i šta traži pažnju', roles: ['owner', 'fleet'] },
+    '/fleet/vozila': { name: 'Vozila', icon: Truck, desc: 'Karton svakog kamiona', roles: ['owner', 'fleet'] },
+    '/fleet/vozaci': { name: 'Vozači', icon: UserRound, desc: 'Ko vozi, telefon i dokumenti', roles: ['owner', 'fleet'] },
+    '/fleet/gorivo': { name: 'Gorivo', icon: Fuel, desc: 'Sipanja i potrošnja', roles: ['owner', 'fleet'] },
+    '/fleet/servis': { name: 'Servisi i kvarovi', icon: Wrench, desc: 'Nalozi od prijave do gotovog', roles: ['owner', 'fleet'] },
+    '/fleet/dijelovi': { name: 'Dijelovi', icon: Package, desc: 'Magacin dijelova', roles: ['owner', 'fleet'] },
+    '/fleet/nabavka': { name: 'Nabavka dijelova', icon: ShoppingCart, desc: 'Šta je naručeno i kad stiže', roles: ['owner', 'fleet'] },
+    '/fleet/gume': { name: 'Gume', icon: CircleDot, desc: 'Koja guma je na kom kamionu', roles: ['owner', 'fleet'] },
+    '/fleet/dobavljaci': { name: 'Dobavljači i radionice', icon: Store, desc: 'Od koga kupujemo dijelove', roles: ['owner', 'fleet'] },
+    '/fleet/registracije': { name: 'Registracije i dokumenti', icon: FileCheck, desc: 'Šta i kada ističe', roles: ['owner', 'fleet'] },
+    '/fleet/obavjestenja': { name: 'Obavještenja', icon: Bell, desc: 'Kada i šta da javi', roles: ['owner', 'fleet'] },
+    '/fleet/troskovi': { name: 'Troškovi', icon: Coins, desc: 'Koliko košta svaki kamion', roles: ['owner', 'fleet'] },
     '/system/users': { name: 'Korisnici', icon: Users, desc: 'Pristup, uloge i PIN', roles: ['owner'] },
     '/system/messages': { name: 'Kontakt poruke', icon: Mail, desc: 'Upiti sa web stranice', roles: ['owner'] },
     '/system/logs': { name: 'Dnevnik radnji', icon: History, desc: 'Ko je šta radio i kada', roles: ['owner'] },
@@ -56,7 +77,7 @@ export const PAGES = {
 /** Ikone i boje koje vlasnik bira za svoj modul (čuvaju se kao ključ). */
 export const MODULE_ICONS = {
     Scale, HandCoins, Boxes, Factory, Truck, LayoutDashboard, ShieldCheck,
-    Store, Warehouse, Recycle, Briefcase, Wrench, Folder, Star,
+    Coins, Store, Warehouse, Recycle, Briefcase, Wrench, Folder, Star,
 };
 
 export const MODULE_COLORS = {
@@ -76,11 +97,15 @@ export const DEFAULT_MODULES = [
     { id: 'skladiste', title: 'Skladište', icon: 'Boxes', color: 'amber', items: ['/inventory', '/inventory/transactions'] },
     { id: 'nabava', title: 'Nabava', icon: 'Factory', color: 'teal', items: ['/sourcing/suppliers', '/sourcing/contracts'] },
     { id: 'prodaja', title: 'Prodaja', icon: 'Truck', color: 'rust', items: ['/gate/retail', '/sales'] },
+    { id: 'vozni-park', title: 'Vozni park', icon: 'Truck', color: 'blue', items: ['/fleet', '/fleet/vozila', '/fleet/vozaci', '/fleet/gorivo'] },
+    { id: 'odrzavanje', title: 'Održavanje', icon: 'Wrench', color: 'amber', items: ['/fleet/servis', '/fleet/dijelovi', '/fleet/nabavka', '/fleet/gume', '/fleet/dobavljaci'] },
+    { id: 'rokovi', title: 'Rokovi i troškovi', icon: 'Coins', color: 'rose', items: ['/fleet/registracije', '/fleet/obavjestenja', '/fleet/troskovi'] },
     { id: 'pregled', title: 'Pregled', icon: 'LayoutDashboard', color: 'indigo', items: ['/dashboard', '/reports', '/reports/margins', '/reports/export'] },
     { id: 'admin', title: 'Administracija', icon: 'ShieldCheck', color: 'gray', items: ['/system/users', '/system/messages', '/system/logs', '/system/alerts'] },
 ];
 
-const canSee = (page, role) => !page.hidden && (!role || !page.roles || page.roles.includes(role));
+// voditelj parka vidi samo ono što ga izričito navodi; ostale stranice bez uloge su za sve radnike
+const canSee = (page, role) => !page.hidden && (!role || (page.roles ? page.roles.includes(role) : role !== 'fleet'));
 
 /**
  * Moduli (zadani ili od vlasnika) → grupe za meni, sa stranicama koje uloga smije vidjeti.
@@ -88,7 +113,11 @@ const canSee = (page, role) => !page.hidden && (!role || !page.roles || page.rol
  */
 export function buildNavGroups(modules, role) {
     const used = new Set();
-    const groups = (Array.isArray(modules) && modules.length ? modules : DEFAULT_MODULES).map((mod) => {
+    let list = Array.isArray(modules) && modules.length ? modules : DEFAULT_MODULES;
+    // modul dodan u novoj verziji ulazi i u meni koji je vlasnik ranije sačuvao
+    const placed = new Set(list.flatMap((mod) => mod.items || []));
+    list = [...list, ...DEFAULT_MODULES.filter((mod) => mod.items.every((path) => !placed.has(path)))];
+    const groups = list.map((mod) => {
         const [bg, fg] = MODULE_COLORS[mod.color] || MODULE_COLORS.gray;
         const items = (mod.items || [])
             .filter((path) => PAGES[path] && !used.has(path) && used.add(path))
