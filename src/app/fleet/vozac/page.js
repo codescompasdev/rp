@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowLeft, Camera, Check, ChevronRight, CircleDot, Disc3
 import api from '@/lib/api';
 import { clearAuthSession } from '@/lib/authStorage';
 import { fmtDate, fmtNum, fmtTime, localYmd } from '@/lib/format';
-import { Dl, duration, errText, km, parseNum, useFleet } from '@/components/Fleet/kit';
+import { errText, km, parseNum, useFleet } from '@/components/Fleet/kit';
 import { shrink, useQueue } from '@/components/Fleet/driverQueue';
 import { useWebGps } from '@/components/Fleet/useWebGps';
 
@@ -26,7 +26,7 @@ const PhotoField = ({ label, photo, onChange }) => (
     <label className="drv-photo"><Camera size={20} aria-hidden="true" />{photo ? 'Slika je dodana, promijeni' : label}
         <input type="file" accept="image/*" capture="environment" onChange={async (e) => { const f = e.target.files?.[0]; if (f) onChange(await shrink(f)); }} /></label>
 );
-const Cta = ({ icon: Icon, children, light, ...rest }) => <button type="button" className={`drv-cta${light ? ' light' : ''}`} {...rest}>{Icon && <Icon size={19} aria-hidden="true" />}{children}</button>;
+const Cta = ({ icon: Icon, children, light, warn, ...rest }) => <button type="button" className={`drv-cta${light ? ' light' : ''}${warn ? ' warn' : ''}`} {...rest}>{Icon && <Icon size={18} aria-hidden="true" />}{children}</button>;
 
 /** Čuva se u telefonu i zatvara ekran; kad nema mreže, šalje se kasnije. */
 function useSave(fn) {
@@ -49,41 +49,44 @@ function Notice({ notice, reload }) {
             <h1>Prije prve smjene</h1><p>Pročitaj kako se prati lokacija</p>
             <div className="drv-card" style={{ whiteSpace: 'pre-line' }}>{notice.text}</div>
             {save.error}
-            <div className="drv-bottom"><Cta icon={Check} onClick={save.run} disabled={save.busy}>Pročitao sam i razumijem</Cta></div>
+            <Cta icon={Check} onClick={save.run} disabled={save.busy}>Pročitao sam i razumijem</Cta>
         </>
     );
 }
 
 function Start({ me, reload }) {
-    const free = (v) => !v.driver_name && !v.blocked_by && v.status === 'aktivno';
-    const pick = me.vehicles.find((v) => v.id === me.last_vehicle_id && free(v)) || me.vehicles.find(free);
-    const [vehicle, setVehicle] = useState(pick?.id ?? null);
-    const [odo, setOdo] = useState(odoText(pick));
+    const free = me.vehicles.filter((v) => !v.driver_name && !v.blocked_by && v.status === 'aktivno');
+    const busy = me.vehicles.filter((v) => !free.includes(v));
+    const last = free.find((v) => v.id === me.last_vehicle_id); // unaprijed samo njegov zadnji, da ne krene pod tuđim kamionom
+    const [id, setId] = useState(last?.id ?? null);
+    const [odo, setOdo] = useState(odoText(last));
+    const [choosing, setChoosing] = useState(!last);
+    const vehicle = free.find((v) => v.id === id);
     const save = useSave(async () => {
         if (!vehicle) throw new Error('Izaberi kamion.');
-        await api.post('/flota/shifts/start', { vehicle_id: vehicle, odometer_km: number(odo, 'kilometražu') });
+        await api.post('/flota/shifts/start', { vehicle_id: vehicle.id, odometer_km: number(odo, 'kilometražu') });
         await reload();
     });
-    const h = new Date().getHours();
-    const why = (v) => (v.driver_name ? `Vozi ${v.driver_name} od ${fmtTime(v.shift_started)}` : v.blocked_by ? `Ne voziti: ${v.blocked_by}` : v.status === 'na_servisu' ? 'Na servisu' : v.status !== 'aktivno' ? 'Van upotrebe' : v.id === me.last_vehicle_id ? 'Zadnji put si vozio ovo vozilo' : 'Slobodan');
+    const why = (v) => (v.driver_name ? `vozi ${v.driver_name}` : v.blocked_by ? 'pokvaren' : v.status === 'na_servisu' ? 'na servisu' : 'van upotrebe');
     const connected = me.devices.some((d) => d.kind === 'traccar');
     return (
         <>
-            <h1>{h < 11 ? 'Dobro jutro' : h < 18 ? 'Dobar dan' : 'Dobro veče'}, {me.driver.full_name.split(' ')[0]}</h1><p>Izaberi kamion i kreni</p>
-            {!connected && <button type="button" className="drv-banner" data-tone="wait" style={{ border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => go('telefon')}><Smartphone size={20} aria-hidden="true" /><span style={{ flex: 1 }}>Telefon nije povezan. Poveži ga prije prve vožnje.</span><ChevronRight size={18} aria-hidden="true" /></button>}
-            {me.vehicles.length === 0 && <div className="drv-card">Još nema vozila. Javi se voditelju.</div>}
-            {me.vehicles.map((v) => (
-                <button key={v.id} type="button" className="drv-pick" aria-pressed={vehicle === v.id} disabled={!free(v)} onClick={() => { setVehicle(v.id); setOdo(odoText(v)); }}>
-                    <span><b>{v.name}, {v.plate}</b><small>{why(v)}</small></span>{vehicle === v.id && <Check size={20} aria-hidden="true" />}
-                </button>
-            ))}
-            <Num label="Kilometraža na brojčaniku" unit="km" value={odo} onChange={setOdo} />
-            <div className="drv-card"><div className="drv-top"><span>Gume, svjetla, kočnice, ulje</span><b>pregledaj prije polaska</b></div>{vehicle && <button type="button" className="fl-linkbtn" style={{ minHeight: 40 }} onClick={() => go(`kvar-${vehicle}`)}>Nešto nije u redu</button>}</div>
-            {save.error}
-            <div className="drv-bottom">
-                <Cta icon={Play} onClick={save.run} disabled={save.busy || !vehicle}>{save.busy ? 'Započinjem…' : 'Započni smjenu'}</Cta>
-                <div className="drv-two"><Cta light icon={MapIcon} onClick={() => go('voznje')}>Moje vožnje</Cta><Cta light icon={Smartphone} onClick={() => go('telefon')}>Telefon</Cta></div>
-            </div>
+            <h1>Zdravo, {me.driver.full_name.split(' ')[0]}</h1>
+            {!connected && <button type="button" className="drv-row wait" onClick={() => go('telefon')}><Smartphone size={20} aria-hidden="true" /><span><b>Poveži telefon</b><small>Radi se samo prvi put</small></span><ChevronRight size={18} aria-hidden="true" /></button>}
+            <h2>1. Koji kamion voziš?</h2>
+            {vehicle && !choosing ? (
+                <div className="drv-row on"><Truck size={20} aria-hidden="true" /><span><b>{vehicle.name}</b><small>{vehicle.plate}</small></span>{free.length > 1 && <button type="button" className="drv-link" onClick={() => setChoosing(true)}>Promijeni</button>}</div>
+            ) : <>
+                {free.map((v) => <button key={v.id} type="button" className="drv-row" onClick={() => { setId(v.id); setOdo(odoText(v)); setChoosing(false); }}><Truck size={20} aria-hidden="true" /><span><b>{v.name}</b><small>{v.plate}</small></span><ChevronRight size={18} aria-hidden="true" /></button>)}
+                {free.length === 0 && <div className="drv-card">Nema slobodnog kamiona. Javi se voditelju.</div>}
+                {busy.length > 0 && <p className="drv-note">Zauzeti: {busy.map((v) => `${v.name} ${v.plate} (${why(v)})`).join(', ')}</p>}
+            </>}
+            {vehicle && !choosing && <>
+                <Num label="2. Koliko piše na brojčaniku?" unit="km" value={odo} onChange={setOdo} />
+                {save.error}
+                <Cta icon={Play} onClick={save.run} disabled={save.busy}>{save.busy ? 'Započinjem…' : 'Započni smjenu'}</Cta>
+            </>}
+            <div className="drv-links">{vehicle && !choosing && <button type="button" onClick={() => go(`kvar-${vehicle.id}`)}>Prijavi kvar</button>}<button type="button" onClick={() => go('voznje')}>Moje vožnje</button><button type="button" onClick={() => go('telefon')}>Moj telefon</button></div>
         </>
     );
 }
@@ -96,24 +99,20 @@ function Shift({ me, gps }) {
     const ok = gps.on || recent(live?.last_point);
     const open = me.defects.filter((d) => d.status !== 'rijesen');
     const traccar = me.devices.find((d) => d.kind === 'traccar');
-    const min = Math.max(0, Math.floor((Date.now() - new Date(shift.started_at)) / 60e3));
-    const fresh = traccar && min < 3 && !live?.last_point;
     return (
         <>
             <div className="drv-black">
-                <div className="drv-top"><span>{shift.name}, {shift.plate}</span><span className="drv-gps" data-ok={Boolean(ok || fresh)}><i />{ok ? 'GPS radi' : fresh ? 'čekam GPS' : 'nema GPS'}</span></div>
-                <strong>{Math.floor(min / 60)}:{String(min % 60).padStart(2, '0')}</strong>
-                <span>u smjeni od {fmtTime(shift.started_at)}</span>
-                <div><div><b>{km(live?.km ?? 0)}</b>do sada</div><div><b>{live?.stops ?? 0}</b>stajanja</div></div>
+                <b>{shift.name}, {shift.plate}</b>
+                <span>Voziš od {fmtTime(shift.started_at)}, prešao si {km(live?.km ?? 0)}</span>
+                <span className="drv-gps" data-ok={Boolean(ok)}><i />{ok ? 'Lokacija se šalje' : 'Lokacija se ne šalje'}</span>
             </div>
-            {!ok && traccar && <a className="drv-cta light" href={traccarLink('action/start')}><Play size={19} aria-hidden="true" />Pokreni praćenje</a>}
-            {!ok && !traccar && !gps.on && <Banner tone="bad">Vožnja se ne bilježi. Otvori „Moj telefon“ i poveži ga.</Banner>}
-            {gps.on && <Banner tone="bad">Drži ovu stranicu otvorenu i ekran upaljen. Kad zaključaš telefon, praćenje staje.</Banner>}
-            <div className="drv-tiles">
-                {[['Sipao gorivo', Fuel, 'gorivo'], ['Prijavi kvar', AlertTriangle, 'kvar'], ['Moje vožnje', MapIcon, 'voznje'], ['Moj telefon', Smartphone, 'telefon']].map(([label, Icon, view]) => <button key={view} type="button" onClick={() => go(view)}><span><Icon size={20} aria-hidden="true" /></span>{label}</button>)}
-            </div>
+            {!ok && (traccar ? <a className="drv-cta warn" href={traccarLink('action/start')}><Play size={18} aria-hidden="true" />Uključi praćenje</a> : <Cta warn icon={Smartphone} onClick={() => go('telefon')}>Poveži telefon</Cta>)}
+            {gps.on && <Banner tone="wait">Drži ovu stranicu otvorenu. Kad zaključaš telefon, praćenje staje.</Banner>}
+            <button type="button" className="drv-row" onClick={() => go('gorivo')}><Fuel size={20} aria-hidden="true" /><span><b>Sipao sam gorivo</b></span><ChevronRight size={18} aria-hidden="true" /></button>
+            <button type="button" className="drv-row" onClick={() => go('kvar')}><AlertTriangle size={20} aria-hidden="true" /><span><b>Nešto ne valja na kamionu</b></span><ChevronRight size={18} aria-hidden="true" /></button>
+            <Cta icon={Square} onClick={() => go('kraj')}>Završi smjenu</Cta>
             {open.length > 0 && <div className="drv-card">{open.map((d) => <div key={d.id}><b>{d.description}:</b> {d.order_status === 'u_radu' ? 'popravlja se' : d.order_status === 'ceka_dijelove' ? 'čeka dijelove' : `prijava primljena${d.planned_on ? `, gleda se ${fmtDate(d.planned_on)}` : ''}`}</div>)}</div>}
-            <div className="drv-bottom"><Cta light icon={Square} onClick={() => go('kraj')}>Završi smjenu</Cta></div>
+            <div className="drv-links"><button type="button" onClick={() => go('voznje')}>Moje vožnje</button><button type="button" onClick={() => go('telefon')}>Moj telefon</button></div>
         </>
     );
 }
@@ -135,43 +134,43 @@ function FuelForm({ me, queue }) {
             <div className="drv-two"><Num label="Litara" unit="l" value={f.liters} onChange={(liters) => set({ liters })} /><Num label="Iznos" unit="KM" value={f.total} onChange={(total) => set({ total })} /></div>
             <Num label="Kilometraža" unit="km" value={f.odo} onChange={(odo) => set({ odo })} />
             {f.kind === 'gorivo' && <Chips label="Je li rezervoar pun?" value={f.full} onChange={(full) => set({ full })} options={[[true, 'Da, do vrha'], [false, 'Nije']]} />}
-            <PhotoField label="Slikaj račun" photo={f.photo} onChange={(photo) => set({ photo })} />
-            <p className="drv-note">Radi i bez interneta. Pošalje se samo kad se mreža vrati.</p>
-            {save.error}
-            <div className="drv-bottom"><Cta icon={Check} onClick={save.run} disabled={save.busy}>Sačuvaj</Cta></div>
+            <PhotoField label="Slikaj račun (ne moraš)" photo={f.photo} onChange={(photo) => set({ photo })} />
+                        {save.error}
+            <Cta icon={Check} onClick={save.run} disabled={save.busy}>Sačuvaj</Cta>
         </>
     );
 }
 
 function DefectForm({ me, queue, vehicleId }) {
     const v = me.vehicles.find((x) => x.id === vehicleId);
-    const [f, setF] = useState({ category: 'ostalo', description: '', severity: 'nisko', photo: null });
+    const [f, setF] = useState({ category: '', description: '', severity: '', photo: null });
     const set = (patch) => setF((x) => ({ ...x, ...patch }));
     const [id] = useState(uuid);
     const save = useSave(async () => {
-        if (!f.description.trim()) throw new Error('Opiši kratko šta ne valja.');
-        await queue.add('defects', { client_uuid: id, vehicle_id: vehicleId, category: f.category, description: f.description.trim(), severity: f.severity }, f.photo);
+        const text = f.description.trim();
+        if (!f.category) throw new Error('Dodirni šta ne valja.');
+        if (f.category === 'ostalo' && !text) throw new Error('Napiši kratko šta ne valja.');
+        if (!f.severity) throw new Error('Odgovori može li se kamion voziti.');
+        await queue.add('defects', { client_uuid: id, vehicle_id: vehicleId, category: f.category, description: text || KINDS.find(([k]) => k === f.category)[1], severity: f.severity }, f.photo);
         home();
     });
     return (
         <>
             <Back /><h1>Šta ne valja?</h1><p>{v ? `${v.name}, ${v.plate}` : ''}</p>
-            <div className="drv-kinds" role="group" aria-label="Šta ne valja">{KINDS.map(([k, label, Icon]) => <button key={k} type="button" aria-pressed={f.category === k} onClick={() => set({ category: k })}><Icon size={22} aria-hidden="true" />{label}</button>)}</div>
-            <label className="drv-field">Opiši kratko<textarea rows={3} maxLength={1000} value={f.description} onChange={(e) => set({ description: e.target.value })} /></label>
-            <PhotoField label="Slikaj" photo={f.photo} onChange={(photo) => set({ photo })} />
-            <Chips label="Može li se voziti?" value={f.severity} onChange={(severity) => set({ severity })} options={[['nisko', 'Može'], ['srednje', 'Uskoro'], ['ne_voziti', 'Ne može']]} />
+            <div className="drv-kinds" role="group" aria-label="Šta ne valja">{KINDS.map(([k, label, Icon]) => <button key={k} type="button" aria-pressed={f.category === k} onClick={() => set({ category: k })}><Icon size={20} aria-hidden="true" />{label}</button>)}</div>
+            <Chips label="Može li se kamion voziti?" value={f.severity} onChange={(severity) => set({ severity })} options={[['srednje', 'Može'], ['ne_voziti', 'Ne može']]} />
+            <label className="drv-field">{f.category === 'ostalo' ? 'Napiši šta ne valja' : 'Napiši još nešto (ne moraš)'}<textarea rows={2} maxLength={1000} value={f.description} onChange={(e) => set({ description: e.target.value })} /></label>
+            <PhotoField label="Slikaj (ne moraš)" photo={f.photo} onChange={(photo) => set({ photo })} />
             {save.error}
-            <div className="drv-bottom"><Cta icon={Check} onClick={save.run} disabled={save.busy}>Pošalji</Cta></div>
+            <Cta icon={Check} onClick={save.run} disabled={save.busy}>Pošalji</Cta>
         </>
     );
 }
 
 function End({ me, reload, gps, queue, onEnded }) {
     const { shift } = me;
-    const q = useFleet(`/shifts/${shift.id}`);
     const [odo, setOdo] = useState('');
     const [note, setNote] = useState('');
-    const s = q.data;
     const end = parseNum(odo);
     const driven = end > shift.start_odometer_km ? end - shift.start_odometer_km : null;
     const save = useSave(async () => {
@@ -183,17 +182,15 @@ function End({ me, reload, gps, queue, onEnded }) {
         await reload();
         home();
     });
-    const liters = (s?.fuel || []).filter((f) => f.kind === 'gorivo').reduce((a, f) => a + f.liters, 0);
     return (
         <>
-            <Back /><h1>Kraj smjene</h1><p>{shift.name}, od {fmtTime(shift.started_at)}</p>
-            <Num label="Kilometraža na brojčaniku" unit="km" value={odo} onChange={setOdo} />
-            <div className="drv-card"><Dl rows={[['Na početku', km(shift.start_odometer_km)], ['Pređeno', driven !== null ? km(driven) : s && km(s.km)], ['U vožnji', s && duration(s.moving_s)], ['Stajanje', s && duration(s.stopped_s)], ['Prosjek u vožnji', s?.avg_moving_kmh ? `${fmtNum(s.avg_moving_kmh)} km/h` : null], ['Sipano', s && `${fmtNum(liters, 1)} l`]]} /></div>
-            <label className="drv-field">Napomena<textarea rows={3} placeholder="Ako ima šta da se zna" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+            <Back /><h1>Kraj smjene</h1><p>{shift.name}, na početku je bilo {km(shift.start_odometer_km)}</p>
+            <Num label="Koliko sada piše na brojčaniku?" unit="km" value={odo} onChange={setOdo} />
+            {driven !== null && <Banner icon={Check}>Prešao si {km(driven)}</Banner>}
+            <label className="drv-field">Napomena (ne moraš)<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
             {queue.items.length > 0 && <Banner tone="wait">Još nije poslano: {queue.items.length}. Pošalji prije kraja ako možeš.</Banner>}
-            <p className="drv-note">Poslije ovoga se lokacija više ne bilježi.</p>
             {save.error}
-            <div className="drv-bottom"><Cta icon={Check} onClick={save.run} disabled={save.busy}>{save.busy ? 'Završavam…' : 'Završi smjenu'}</Cta></div>
+            <Cta icon={Check} onClick={save.run} disabled={save.busy}>{save.busy ? 'Završavam…' : 'Završi smjenu'}</Cta>
         </>
     );
 }
@@ -201,36 +198,51 @@ function End({ me, reload, gps, queue, onEnded }) {
 function Phone({ me, reload, gps }) {
     const [link, setLink] = useState('');
     const traccar = me.devices.find((d) => d.kind === 'traccar');
+    const [step, setStep] = useState(traccar ? 3 : 1);
     const android = /android/i.test(navigator.userAgent);
     const save = useSave(async () => {
-        if (traccar && !window.confirm('Telefon je već povezan. Povezati ponovo?')) return;
         const { token } = (await api.post('/flota/devices', { kind: 'traccar', label: android ? 'Android' : 'iPhone' })).data.data;
         const p = new URLSearchParams({ url: new URL(`${api.defaults.baseURL}/flota/ingest/traccar`, window.location.origin).href, id: token, accuracy: 'highest', interval: '5', distance: '0', angle: '15', heartbeat: '60', buffer: 'true', stop_detection: 'true', wakelock: 'true' });
         setLink(traccarLink(`config?${p}`));
         reload();
     });
-    const steps = [
-        ['Instaliraj Traccar Client', <>Besplatna aplikacija. Ona šalje lokaciju i kad je ekran zaključan. <a className="dp-link" target="_blank" rel="noreferrer" href={android ? 'https://play.google.com/store/apps/details?id=org.traccar.client' : 'https://apps.apple.com/app/traccar-client/id843156974'}>Otvori prodavnicu</a></>, traccar?.last_seen_at],
-        ['Poveži sa Milkusom', 'Dodirni „Poveži“ dole, pa potvrdi u aplikaciji.', traccar?.last_seen_at],
-        ['Dozvoli lokaciju „Uvijek“', 'Inače staje kad zaključaš telefon.'],
-        ['Isključi štednju baterije', android ? 'Postavke, Aplikacije, Traccar Client, Baterija: Bez ograničenja.' : 'Postavke, Baterija: isključi režim niske potrošnje dok voziš.'],
-    ];
     const seen = traccar?.last_seen_at;
     const battery = traccar?.last_battery;
+    // tek kad se nova aplikacija otvori, da nestanak veze ne prekine otvaranje
+    const later = () => setTimeout(() => { setLink(''); setStep(3); }, 1500);
+    if (step === 3 && recent(seen)) {
+        return (
+            <>
+                <Back /><h1>Moj telefon</h1>
+                <Banner icon={Check}>Sve radi. Zadnji signal u {fmtTime(seen)}{battery !== null ? `, baterija ${battery} %` : ''}</Banner>
+                <a className="drv-cta light" href={traccarLink('action/stop')}>Isključi praćenje</a>
+                <div className="drv-links"><button type="button" onClick={() => setStep(1)}>Poveži ponovo</button></div>
+            </>
+        );
+    }
     return (
         <>
-            <Back /><h1>Moj telefon</h1><p>Radi se samo jednom</p>
-            {steps.map(([title, text, done], i) => <div key={title} className="drv-step" data-done={done || undefined}><i>{done ? <Check size={17} aria-hidden="true" /> : i + 1}</i><span><b>{title}</b><small>{text}</small></span></div>)}
-            {traccar && (recent(seen) ? <Banner icon={Check}>Telefon povezan, zadnji signal u {fmtTime(seen)}{battery !== null ? `, baterija ${battery} %` : ''}</Banner>
-                : <Banner tone="wait">{seen ? `Zadnji signal ${fmtDate(seen)} u ${fmtTime(seen)}. U aplikaciji uključi praćenje.` : 'Čekam prvi signal. Otvori aplikaciju i uključi praćenje.'}</Banner>)}
-            {save.error}
-            <div className="drv-bottom">
-                {link ? <a className="drv-cta" href={link}><Smartphone size={19} aria-hidden="true" />Otvori Traccar i potvrdi</a> : <Cta icon={Smartphone} onClick={save.run} disabled={save.busy}>{traccar ? 'Poveži ponovo' : 'Poveži'}</Cta>}
-                {traccar && <div className="drv-two"><a className="drv-cta light" href={traccarLink('action/start')}>Uključi</a><a className="drv-cta light" href={traccarLink('action/stop')}>Isključi</a></div>}
-                {me.shift && !traccar && (gps.on ? <Cta light onClick={gps.stop}>Zaustavi praćenje</Cta> : <Cta light onClick={gps.start}>Prati bez aplikacije</Cta>)}
+            <Back /><h1>{['Instaliraj aplikaciju', 'Poveži telefon', 'Dozvoli lokaciju'][step - 1]}</h1><p>Korak {step} od 3</p>
+            {step === 1 && <>
+                <div className="drv-card">Treba ti besplatna aplikacija <b>Traccar Client</b>. Ona šalje gdje je kamion dok voziš.</div>
+                <a className="drv-cta" target="_blank" rel="noreferrer" href={android ? 'https://play.google.com/store/apps/details?id=org.traccar.client' : 'https://apps.apple.com/app/traccar-client/id843156974'}>Instaliraj Traccar</a>
+                <Cta light onClick={() => setStep(2)}>Instalirao sam, dalje</Cta>
+                {me.shift && !gps.on && <div className="drv-links"><button type="button" onClick={gps.start}>Ne mogu instalirati</button></div>}
+                {gps.on && <Banner tone="wait">Lokacija se šalje samo dok je ova stranica otvorena i ekran upaljen.</Banner>}
                 {gps.error && <Banner tone="bad">{gps.error}</Banner>}
-                {gps.on && <Banner tone="bad">Radi samo dok je ova stranica otvorena i ekran upaljen.</Banner>}
-            </div>
+            </>}
+            {step === 2 && <>
+                <div className="drv-card">{link ? 'Otvori aplikaciju i potvrdi kad te pita za podešavanja. Onda se vrati ovdje.' : 'Dodirni dugme da pripremiš vezu za ovaj telefon.'}</div>
+                {save.error}
+                {link ? <a className="drv-cta" href={link} onClick={later}><Smartphone size={18} aria-hidden="true" />Otvori Traccar</a> : <Cta icon={Smartphone} onClick={save.run} disabled={save.busy}>Poveži</Cta>}
+            </>}
+            {step === 3 && <>
+                <div className="drv-card"><b>Kad telefon pita za lokaciju,</b> izaberi {android ? '„Dozvoli uvijek“' : '„Uvijek“'}.</div>
+                <div className="drv-card"><b>Baterija:</b> {android ? 'Postavke, Aplikacije, Traccar Client, Baterija, pa „Neograničeno“.' : 'ne uključuj režim niske potrošnje dok voziš.'}</div>
+                <a className="drv-cta" href={traccarLink('action/start')}><Play size={18} aria-hidden="true" />Uključi praćenje</a>
+                <Banner tone="wait">{seen ? `Zadnji signal ${fmtDate(seen)} u ${fmtTime(seen)}` : 'Čekam prvi signal sa telefona'}</Banner>
+                <div className="drv-links"><button type="button" onClick={() => setStep(1)}>Počni ispočetka</button></div>
+            </>}
         </>
     );
 }
